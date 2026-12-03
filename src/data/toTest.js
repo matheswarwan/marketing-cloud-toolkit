@@ -24,6 +24,66 @@ export const TO_TEST = [
         expect: 'The failed run step shows SFMC\'s message with Likely cause (commas in FROM, or *= / =*) and Fix (INNER JOIN ... ON, LEFT JOIN for *=, RIGHT JOIN for =*). *= gets a red QS066 mark in the editor.',
       },
       {
+        id: '2.0.25-where-used-unqualified', area: 'Data', title: 'Where used finds fields read without a table prefix', ref: '#1106', from: 'Mathes, for a user', live: true,
+        where: 'Data > Where used > Field (or Data Extensions > a DE > Fields > Where used)',
+        steps: ['Pick a field of a DE that a query reads in a multi-table query without a prefix (for example SELECT BounceCategory FROM _Bounce b JOIN MyDE m ON ...).', 'Search for a data view field, for example _Bounce.BounceCategory.', 'Look for a query that writes a column with the same name only after AS.'],
+        expect: 'The unprefixed read is listed as Reads (not Maybe reads) when the field exists in only one of the tables; data view fields can be searched; a name that appears only after AS is not counted as a read.',
+      },
+      {
+        id: '2.0.25-where-used-full-screen', area: 'Data', title: 'Where used results: Full screen and Open in new tab', ref: 'user, 2026-11-18', from: 'Mathes', live: true,
+        where: 'Data > Where used, after a search',
+        steps: ['Run a Where used search.', 'Click Full screen, then Esc.', 'Click Open in new tab.'],
+        expect: 'Full screen shows the results over the page; the new tab opens the same results on their own page (#/where-used/result) without searching again.',
+      },
+      {
+        id: '2.0.25-email-app-previews', area: 'Content', title: 'Email preview as phones, tablet and mail apps', ref: '#1117', live: false,
+        where: 'Content > Emails > an email > Preview, and Checks',
+        steps: ['Open an email that has rounded buttons or Outlook-only ([if mso]) parts.', 'In Show as, pick Phone, then Outlook, Windows, then Gmail, web.', 'Turn Dark and Images off on and off with each.', 'Click the "features some mail apps ignore" link.'],
+        expect: 'Phones and Gmail app show a narrow frame; Outlook, Windows shows the Outlook-only parts and square corners; Gmail, web shows [Message clipped] for emails over about 102 KB; Dark and Images off apply on top. Checks has a Mail apps section naming the apps for each feature. Your choice is remembered next time.',
+      },
+      {
+        id: '2.0.25-sync-preview', area: 'Data Extensions', title: 'Preview data of a Synchronized DE', ref: '#1120', from: 'Mathes', live: false,
+        where: 'Data Extensions > Synchronized Data Extensions > Preview data',
+        steps: ['Open Preview data on a Synchronized DE (for example Lead_Salesforce).', 'Load more and Load last 100 rows.', 'Preview a local DE too.'],
+        expect: 'Rows show for the Synchronized DE (read through Contact Builder, as Contact Builder does); paging works; local DEs read as before.',
+      },
+      {
+        id: '2.0.25-folder-scroll', area: 'Shell', title: 'Long folder names scroll sideways', ref: '#1118', live: false,
+        where: 'Content > CloudPages (and every folder tree)',
+        steps: ['Open a deep folder with a long name.'],
+        expect: 'The tree scrolls sideways and shows the whole name; hovering a folder shows its full name.',
+      },
+      {
+        id: '2.0.25-folder-items', area: 'Shell', title: 'Opening a folder lists its sub-folders and items in the tree', ref: '#1119', from: 'Mathes', live: false,
+        where: 'Data Extensions, CloudPages, Emails, Automations, Journeys',
+        steps: ['Open a folder in the tree (no search text).', 'Click an item listed under it.', 'Type a search, then open another folder.'],
+        expect: 'Sub-folders first, then the folder\'s items as the list shows them ("N more in the list" when the list has more); clicking opens the item like the list does; a search or status filter hides the items in the tree.',
+      },
+      {
+        id: '2.0.25-features-version', area: 'General', title: 'Features: what is new since a version', ref: '#1107', from: 'Foram', live: false,
+        where: 'Features (Settings > About, or About in the sidebar)',
+        steps: ['Pick New in <latest> (latest), then an older version.', 'Type in Search features with a version picked.', 'Click Show all.'],
+        expect: 'Only features new in that version or later show, with a count; the section chips hide while filtered; search works inside the filter; Show all brings everything back.',
+      },
+      {
+        id: '2.0.25-capture-scrolled', area: 'General', title: 'Capture this page on a scrolled page', ref: '#1108', from: 'Foram', live: false,
+        where: 'Feedback > Capture this page',
+        steps: ['On Settings (or Features), scroll to the bottom.', 'Open feedback and click Capture this page.'],
+        expect: 'The picture shows the part of the page that was on screen, not the top. The page is still scrolled where it was afterwards.',
+      },
+      {
+        id: '2.0.25-about', area: 'General', title: 'About in the sidebar', ref: '#1109', from: 'Foram', live: false,
+        where: 'Sidebar bottom, below Settings; also Ctrl+K: About',
+        steps: ['Click About in the sidebar (also with the sidebar collapsed).'],
+        expect: 'About shows the version, the credit, and buttons for Features, Privacy policy, Send feedback, Write a review and Settings.',
+      },
+      {
+        id: '2.0.25-scroll-top', area: 'General', title: 'Pages open at the top', ref: '#1110', from: 'Foram', live: false,
+        where: 'Any page, then Features',
+        steps: ['Scroll down on Settings, then open Features.', 'Go to Data Extensions, scroll, go elsewhere, come back.'],
+        expect: 'Features opens at the top. Pages that stay open in the background (Run Query, Query Builder, Data Extensions, Automations and other lists) come back where you left them.',
+      },
+      {
         id: '2.0.25-run-query-start', area: 'Queries', title: 'What Run Query opens with, learned from use', ref: '#1111', from: 'Foram', live: false,
         where: 'Queries > Run Query; Settings > Running queries > When Run Query opens, show',
         steps: ['With a query in a panel, open a new Toolkit tab on Run Query and click Start fresh. Do this 3 times.', 'Open a new Toolkit tab on Run Query.', 'Click Reopen last panels.', 'In Settings, pick My last panels, then One empty panel, and open Run Query each time.'],
@@ -54,10 +114,10 @@ export const TO_TEST = [
         expect: 'Every automation loads, 50 at a time, and Load more disappears at the end. Checked live on s10 (452 automations).',
       },
       {
-        id: '2.0.25-soap-host', area: 'Setup', title: 'SOAP pages on newer stacks', ref: '#1102, #1103', from: 'a user (no name given)', live: true,
-        where: 'Setup > Users and roles; Sending > Sends (on s11, s12, s13, s50 or s51)',
-        steps: ['On an account on one of those stacks, open Users and roles and Sends.'],
-        expect: 'Both load (they said "Failed to fetch"). Chrome asks to accept the new SOAP host permission on update. Only s10 checked live.',
+        id: '2.0.25-soap-host', area: 'Setup', title: 'SOAP pages on newer stacks', ref: '#1102, #1103, #1116', from: 'users (no name given)', live: true,
+        where: 'Setup > Users and roles; Sending > Sends; Contacts > Subscriber lookup (on s11, s12, s13, s50 or s51)',
+        steps: ['On an account on one of those stacks, open Users and roles and Sends, then look up a subscriber.'],
+        expect: 'All three load (they said "Failed to fetch"). Chrome asks to accept the new SOAP host permission on update. If the account endpoint list cannot be read, the tenant SOAP address from the login is tried before webservice.<stack>. Only s10 checked live.',
       },
       {
         id: '2.0.25-login-after-open', area: 'General', title: 'Logging in after the Toolkit was opened', ref: 'user, 2026-11-17', from: 'Mathes', live: false,
@@ -149,6 +209,18 @@ export const TO_TEST = [
     version: '2.0.23',
     status: 'On main, not packaged',
     items: [
+      {
+        id: '2.0.23-preview-data-page', area: 'Data Extensions', title: 'Preview data on its own page, last N rows', ref: '#1097', from: 'Mathes', live: true,
+        where: 'Data > Data Extensions > a DE > Preview data',
+        steps: ['Open Preview data, then open it in a new tab.', 'Click Load 50k rows.', 'Use Load last N rows with 100.'],
+        expect: 'Preview data is its own page (works in a new tab); Load 50k rows reads up to 50,000 rows; Load last N rows shows the newest 100 rows.',
+      },
+      {
+        id: '2.0.23-where-used-de-links', area: 'Data', title: 'Where used results open their data extension', ref: '#1098', from: 'a user (no name given)', live: true,
+        where: 'Data > Where used, or Activities > Where used',
+        steps: ['Run a Where used search for an activity or DE.', 'Click a data extension name in the results.'],
+        expect: 'Data extension names in the results are links that open the data extension.',
+      },
       {
         id: '2.0.23-content-cleanup', area: 'Content', title: 'Content Builder clean-up report', ref: 'API idea 18', from: 'Mathes', live: true,
         where: 'Content > Clean-up report',
