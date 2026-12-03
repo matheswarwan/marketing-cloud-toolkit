@@ -13,11 +13,11 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 - A page opens at the top instead of at the last page's scroll position (feedback #1110); Capture this page shows the scrolled part on screen, not the top (feedback #1108).
 - Feedback: a question needs an email, since it cannot be answered otherwise (feedback #1112); I like it opens the Chrome Web Store review page, where reviews are public (feedback #1114).
 - Folder trees (Data Extensions, CloudPages, Emails, Automations, Journeys): opening a folder lists its sub-folders and then its items, and clicking an item opens it as in the list (feedback #1119). Long folder names scroll sideways and show in full on hover (feedback #1118).
+- Run Query: Full screen on a panel now covers the whole window, sidebar and top bar included; Esc or the button leaves it (feedback #1122).
+- Run Query: SFMC's "Old style JOIN (ANSI JOINs) syntax is not allowed" error now explains the cause and the fix, and a new lint rule QS066 marks the old outer join operators *= and =*, which SFMC refuses with that error (feedback #1121).
 
 **Fixed:**
 - Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).
-
-**Fixed:**
 - SOAP pages (Users and roles, Sends, Subscriber lookup and others) on stacks without a webservice.<stack> address (s11, s12, s13, s50, s51): SOAP goes to the account's own SOAP address from its endpoint list, then the tenant address from the login, then webservice.<stack> (feedback #1102, #1103, #1116).
 
 ## 2.0.23 (2026-11-12)
