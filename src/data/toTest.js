@@ -12,6 +12,12 @@ export const TO_TEST = [
     status: 'Not released: test builds only',
     items: [
       {
+        id: '2.0.25-email-app-previews', area: 'Content', title: 'Email preview as phones, tablet and mail apps', ref: '#1117', live: false,
+        where: 'Content > Emails > an email > Preview, and Checks',
+        steps: ['Open an email that has rounded buttons or Outlook-only ([if mso]) parts.', 'In Show as, pick Phone, then Outlook, Windows, then Gmail, web.', 'Turn Dark and Images off on and off with each.', 'Click the "features some mail apps ignore" link.'],
+        expect: 'Phones and Gmail app show a narrow frame; Outlook, Windows shows the Outlook-only parts and square corners; Gmail, web shows [Message clipped] for emails over about 102 KB; Dark and Images off apply on top. Checks has a Mail apps section naming the apps for each feature. Your choice is remembered next time.',
+      },
+      {
         id: '2.0.25-sync-preview', area: 'Data Extensions', title: 'Preview data of a Synchronized DE', ref: '#1120', from: 'Mathes', live: false,
         where: 'Data Extensions > Synchronized Data Extensions > Preview data',
         steps: ['Open Preview data on a Synchronized DE (for example Lead_Salesforce).', 'Load more and Load last 100 rows.', 'Preview a local DE too.'],
