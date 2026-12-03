@@ -4,9 +4,21 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 
 ## Unreleased
 
+**New:**
+- Emails > preview: Show as screen sizes (phones, tablet, desktop) and mail app views (Apple Mail on iPhone, Gmail app, Gmail on the web with clipping after about 102 KB, Outlook for Windows with its [if mso] parts and without the CSS it ignores, Outlook.com), combined with the Dark and Images off switches; Checks lists features some mail apps ignore. All in the browser, labelled approximations (feedback #1117).
+
 **Changed:**
 - Run Query opens with your last panels or one empty panel (Settings > Running queries); by default it learns which from what you do first after it opens, and Reopen last panels brings the old ones back (feedback #1111). Start fresh is now the first button in the toolbar (feedback #1113).
+- About is in the sidebar (feedback #1109); Features can show only what is new since a version (feedback #1107).
+- A page opens at the top instead of at the last page's scroll position (feedback #1110); Capture this page shows the scrolled part on screen, not the top (feedback #1108).
 - Feedback: a question needs an email, since it cannot be answered otherwise (feedback #1112); I like it opens the Chrome Web Store review page, where reviews are public (feedback #1114).
+- Folder trees (Data Extensions, CloudPages, Emails, Automations, Journeys): opening a folder lists its sub-folders and then its items, and clicking an item opens it as in the list (feedback #1119). Long folder names scroll sideways and show in full on hover (feedback #1118).
+
+**Fixed:**
+- Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).
+
+**Fixed:**
+- SOAP pages (Users and roles, Sends, Subscriber lookup and others) on stacks without a webservice.<stack> address (s11, s12, s13, s50, s51): SOAP goes to the account's own SOAP address from its endpoint list, then the tenant address from the login, then webservice.<stack> (feedback #1102, #1103, #1116).
 
 ## 2.0.23 (2026-11-12)
 
