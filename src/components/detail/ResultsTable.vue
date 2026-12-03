@@ -1,13 +1,15 @@
 <script setup>
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import { computed, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Download, FileText, Copy, Check, Loader2, ArrowUp, ArrowDown, ArrowUpDown, ListFilter, FileSpreadsheet, ChartBar } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Download, FileText, Copy, Check, Loader2, ArrowUp, ArrowDown, ArrowUpDown, ListFilter, FileSpreadsheet, ChartBar, Search } from 'lucide-vue-next'
 import ColumnValues from '@/components/detail/ColumnValues.vue'
 import { applyValueFilters, valueFiltering } from '@/utils/columnValues.js'
 import { buildResultsMarkdown, MARKDOWN_ROW_LIMIT } from '@/utils/markdownExport.js'
 import { sortRows, filterRows, nextSort } from '@/utils/tableSort.js'
+import { filterRows as searchRows } from '@/utils/deRows.js'
 import { rowsAsTsv, rangeSelect } from '@/utils/rowSelection.js'
 import { downloadWorkbook } from '@/utils/exportDoc.js'
+import { resultsWorkbookSheets } from '@/utils/resultsWorkbook.js'
 import { showToast } from '@/composables/useToast.js'
 import { useStack } from '@/composables/useStack.js'
 import { exportBaseName } from '@/utils/exportName.js'
@@ -32,6 +34,9 @@ const props = defineProps({
   selectable: { type: Boolean, default: false },
   // The column values panel offers SFMC queries over the whole DE (Preview data, #1012).
   sfmcValues: { type: Boolean, default: false },
+  // One box that searches every column (user, 2026-11-06). Off where the parent has its
+  // own (Preview data's "Filter loaded rows").
+  searchable: { type: Boolean, default: true },
 })
 const emit = defineEmits(['load-more', 'load-all', 'values-query'])
 
@@ -49,9 +54,11 @@ const colDefs = computed(() => props.columns.map((c) => ({ key: c, label: c })))
 const picks = ref({})
 const dups = ref({})
 const valuesOpen = ref(null)
-const textFiltered = computed(() => filterRows(props.rows, colDefs.value, filters.value))
+const search = ref('')
+const searched = computed(() => (props.searchable ? searchRows(props.rows, props.columns, search.value) : props.rows))
+const textFiltered = computed(() => filterRows(searched.value, colDefs.value, filters.value))
 const valuesFiltering = computed(() => valueFiltering(picks.value, dups.value))
-const filtering = computed(() => Object.values(filters.value).some((v) => String(v || '').trim()) || valuesFiltering.value)
+const filtering = computed(() => !!(props.searchable && search.value.trim()) || Object.values(filters.value).some((v) => String(v || '').trim()) || valuesFiltering.value)
 const viewRows = computed(() => sortRows(applyValueFilters(textFiltered.value, picks.value, dups.value), colDefs.value, sort.value))
 // A column's list counts the rows every other filter keeps.
 const valuesBase = (col) => applyValueFilters(textFiltered.value, picks.value, dups.value, col)
@@ -60,6 +67,7 @@ function clickHeader(col) { sort.value = nextSort(sort.value, col); page.value =
 function toggleValues(col) { valuesOpen.value = valuesOpen.value === col ? null : col }
 function clearValueFilters() { picks.value = {}; dups.value = {} }
 watch(filters, () => { page.value = 0 }, { deep: true })
+watch(search, () => { page.value = 0 })
 watch([picks, dups], () => { page.value = 0 }, { deep: true })
 // Columns that go away take their value filters with them.
 watch(() => props.columns, (cols) => {
@@ -75,6 +83,13 @@ const totalPages = computed(() => Math.max(1, Math.ceil(viewRows.value.length / 
 const visibleRows = computed(() =>
   viewRows.value.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE)
 )
+// Rows filtered or reloaded by the parent (DERowsViewer's filter box) start again from
+// page 1; rows only appended (Load more) keep the page. Feedback #1082: filtering from
+// page 2 left an empty page 2 of 35 matching rows.
+watch(() => props.rows, (rows, before) => {
+  const appended = before && rows.length >= before.length && before.every((r, i) => rows[i] === r)
+  if (!appended) page.value = 0
+})
 
 // Ticked rows, by row object; a reload brings new objects and so clears them.
 const picked = ref(new Set())
@@ -107,7 +122,8 @@ async function copyPicked() {
 async function downloadExcel() {
   try {
     const { stack } = useStack()
-    await downloadWorkbook([{ name: props.filename || 'Rows', columns: props.columns, rows: exportRows.value.map((r) => props.columns.map((c) => r[c] ?? '')) }],
+    // Run Query: SQL on the first sheet, the rows shown (or ticked) on the second.
+    await downloadWorkbook(resultsWorkbookSheets({ sql: props.sql, columns: props.columns, rows: exportRows.value, name: props.filename }),
       `${await exportBaseName(stack.value, `${props.filePrefix}-${props.filename || 'results'}`)}.xlsx`)
   } catch (e) {
     showToast(`Export failed: ${e.message}`)
@@ -163,8 +179,8 @@ function downloadCSV() {
 <template>
   <div class="flex flex-col flex-1 overflow-hidden min-h-0">
     <!-- Toolbar -->
-    <div class="flex items-center justify-between px-4 py-2 bg-card border-b border-border shrink-0">
-      <span class="text-xs font-bold text-foreground">
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 bg-card border-b border-border shrink-0">
+      <span class="text-xs font-semibold text-foreground">
         <template v-if="filtering">{{ viewRows.length.toLocaleString() }} of {{ rows.length.toLocaleString() }} loaded rows (filtered)<button v-if="valuesFiltering" class="ml-1 font-normal text-primary hover:underline" @click="clearValueFilters">Clear value filters</button></template>
         <template v-else-if="total > rows.length">Showing {{ rows.length.toLocaleString() }} of {{ total.toLocaleString() }} rows</template>
         <template v-else>{{ rows.length.toLocaleString() }} rows</template>
@@ -174,49 +190,56 @@ function downloadCSV() {
         </template>
       </span>
       <div v-if="moreToLoad" class="flex items-center gap-1.5 ml-3 mr-auto">
-        <Button variant="outline" size="sm" class="h-7 text-[11px]" :disabled="loadingMore" @click="emit('load-more')">
+        <Button variant="outline" size="sm" class="h-7 rounded-full text-[11px]" :disabled="loadingMore" @click="emit('load-more')">
           <Loader2 v-if="loadingMore" class="h-3 w-3 mr-1 animate-spin" /> Load next {{ Math.min(2500, total - rows.length).toLocaleString() }}
         </Button>
-        <Button variant="outline" size="sm" class="h-7 text-[11px]" :disabled="loadingMore" @click="emit('load-all')"
+        <Button variant="outline" size="sm" class="h-7 rounded-full text-[11px]" :disabled="loadingMore" @click="emit('load-all')"
           :title="total > loadAllLimit ? `Loads up to ${loadAllLimit.toLocaleString()} rows; export the target data extension in SFMC for all of them` : 'Loads every row'">
           Load all{{ total > loadAllLimit ? ` (up to ${loadAllLimit.toLocaleString()})` : '' }}
         </Button>
         <ProgressBar v-if="loadingMore" :value="rows.length" :max="Math.min(total, loadAllLimit)" aria-label="Loading rows" class="w-32" />
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
         <!-- Pagination -->
         <div v-if="totalPages > 1" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Button variant="ghost" size="icon" class="h-7 w-7" title="Previous page" @click="page--" :disabled="page === 0">
+          <Button variant="ghost" size="icon" class="h-7 w-7 rounded-full" title="Previous page" @click="page--" :disabled="page === 0">
             <ChevronLeft class="h-3.5 w-3.5" />
           </Button>
           <span class="tabular-nums">{{ page + 1 }} / {{ totalPages }}</span>
-          <Button variant="ghost" size="icon" class="h-7 w-7" title="Next page" @click="page++" :disabled="page >= totalPages - 1">
+          <Button variant="ghost" size="icon" class="h-7 w-7 rounded-full" title="Next page" @click="page++" :disabled="page >= totalPages - 1">
             <ChevronRight class="h-3.5 w-3.5" />
           </Button>
         </div>
 
-        <Button variant="outline" size="sm" class="h-7 text-xs gap-1.5" :class="filtersOpen || filtering ? 'bg-accent' : ''" :aria-pressed="filtersOpen"
+        <label v-if="searchable" class="relative flex items-center">
+          <Search class="pointer-events-none absolute left-2 h-3 w-3 text-muted-foreground" />
+          <input v-model="search" type="search" data-results-search placeholder="Search rows" aria-label="Search the loaded rows, every column"
+            title="Finds the text in any column of the loaded rows" :disabled="columns.length === 0"
+            class="h-7 w-40 rounded-full border border-border bg-background pl-6 pr-2 text-xs text-foreground" @keydown.esc="search = ''" />
+        </label>
+        <Button variant="outline" size="sm" class="h-7 rounded-full px-2.5 text-xs gap-1.5" :class="filtersOpen || filtering ? 'bg-accent' : ''" :aria-pressed="filtersOpen"
           :disabled="columns.length === 0" title="A filter box for each column" @click="filtersOpen = !filtersOpen">
           <ListFilter class="h-3 w-3" /> Filters
         </Button>
         <!-- CSV download -->
         <Button variant="outline" size="sm" :disabled="columns.length === 0" @click="downloadCSV"
-          class="h-7 text-xs gap-1.5">
+          class="h-7 rounded-full px-2.5 text-xs gap-1.5">
           <Download class="h-3 w-3" />
           CSV{{ selectable && pickedRows.length ? ` (${pickedRows.length})` : '' }}
         </Button>
-        <Button v-if="selectable" variant="outline" size="sm" :disabled="columns.length === 0" @click="downloadExcel" class="h-7 text-xs gap-1.5">
+        <Button variant="outline" size="sm" :disabled="columns.length === 0" @click="downloadExcel" class="h-7 rounded-full px-2.5 text-xs gap-1.5"
+          :title="sql.trim() ? 'Excel: the SQL on the first sheet, the rows shown on the second' : 'Excel: the rows shown'">
           <FileSpreadsheet class="h-3 w-3" />
-          Excel{{ pickedRows.length ? ` (${pickedRows.length})` : '' }}
+          Excel{{ selectable && pickedRows.length ? ` (${pickedRows.length})` : '' }}
         </Button>
         <Button variant="outline" size="sm" :disabled="!canExport" @click="downloadMarkdown"
-          class="h-7 text-xs gap-1.5" :title="`Download the SQL and up to ${MARKDOWN_ROW_LIMIT} rows as Markdown`">
+          class="h-7 rounded-full px-2.5 text-xs gap-1.5" :title="`Download the SQL and up to ${MARKDOWN_ROW_LIMIT} rows as Markdown`">
           <FileText class="h-3 w-3" />
           MD
         </Button>
         <Button variant="outline" size="sm" :disabled="!canExport" @click="copyMarkdown"
-          class="h-7 text-xs gap-1.5" title="Copy the SQL and results as Markdown, to paste into Claude or ChatGPT">
+          class="h-7 rounded-full px-2.5 text-xs gap-1.5" title="Copy the SQL and results as Markdown, to paste into Claude or ChatGPT">
           <Check v-if="copied" class="h-3 w-3" />
           <Copy v-else class="h-3 w-3" />
           {{ copied ? 'Copied' : 'Copy for AI' }}
@@ -257,7 +280,7 @@ function downloadCSV() {
             <th v-if="selectable" class="bg-muted border-b border-border sticky top-8 z-10" />
             <th v-for="col in columns" :key="col" class="px-1 py-1 bg-muted border-b border-border sticky top-8 z-10">
               <input v-model="filters[col]" type="search" :aria-label="`Filter ${col}`" placeholder="Filter"
-                class="h-6 w-full min-w-16 rounded border border-border bg-background px-1.5 text-[11px] font-normal" />
+                class="h-6 w-full min-w-16 rounded-md border border-border bg-background text-foreground px-1.5 text-[11px] font-normal" />
             </th>
           </tr>
         </thead>

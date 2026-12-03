@@ -9,6 +9,12 @@ describe('watched automations (feedback #50)', () => {
     expect(automationStatusName('Running')).toBe('Running')
     expect(automationStatusName(null)).toBe('')
   })
+  it('splits Automation Studio\'s list names into words (live test, 2026-11-08)', () => {
+    expect(automationStatusName('PausedSchedule')).toBe('Paused schedule')
+    expect(automationStatusName('InactiveTrigger')).toBe('Inactive trigger')
+    expect(automationStatusName('Building')).toBe('Building')
+    expect(automationStatusName('ETL_Run')).toBe('ETL_Run')
+  })
   it('notices pausing, activation, failed runs; runs only when asked; nothing on the first look', () => {
     const prev = { status: 6, lastRunTime: '2026-10-19T10:00:00', lastRunStatus: 'Complete' }
     expect(diffAutomation(null, prev)).toEqual([])
@@ -56,5 +62,15 @@ describe('watched journeys and bulk watch (feedback #59)', async () => {
   it('journey notices link to the journey, older notices to the automation', () => {
     expect(noticeRoute({ type: 'journey', journeyId: 'j1' })).toBe('/journeys/j1')
     expect(noticeRoute({ automationId: 'A1' })).toBe('/automations/A1')
+  })
+})
+
+describe('watches per business unit (feedback #1026)', () => {
+  it('counts a watch here when it has no BU yet or the same BU', async () => {
+    const { watchHere } = await import('../watches.js')
+    expect(watchHere({}, '1')).toBe(true)
+    expect(watchHere({ mid: 1 }, '1')).toBe(true)
+    expect(watchHere({ mid: '2' }, '1')).toBe(false)
+    expect(watchHere({ mid: '2' }, null)).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { lintSql, applyFix, LINT_RULES, DEFAULT_DISABLED } from '../sqlLint.js'
+import { lintSql, applyFix, addOffsetToOrderBy, LINT_RULES, DEFAULT_DISABLED } from '../sqlLint.js'
 
 const of = (sql, code, opts) => lintSql(sql, opts).filter(d => d.code === code)
 const text = (sql, d) => sql.slice(d.from, d.to)
@@ -620,7 +620,19 @@ describe('MCE error list rules (QS045 to QS064)', () => {
     has('SELECT a FROM x ORDER BY a', 'QS045')
     not('SELECT TOP 10 a FROM x ORDER BY a', 'QS045')
     const d = lintSql('SELECT a FROM x ORDER BY a').find((x) => x.code === 'QS045')
-    expect(applyFix('SELECT a FROM x ORDER BY a', d.fixes[0]).trim()).toBe('SELECT a FROM x')
+    expect(applyFix('SELECT a FROM x ORDER BY a', d.fixes[0])).toBe('SELECT a FROM x ORDER BY a OFFSET 0 ROWS')
+    expect(applyFix('SELECT a FROM x ORDER BY a', d.fixes[1]).trim()).toBe('SELECT a FROM x')
+    not('SELECT a FROM x ORDER BY a OFFSET 0 ROWS', 'QS045')
+  })
+  it('addOffsetToOrderBy adds OFFSET 0 ROWS where SFMC needs it (feedback #1093)', () => {
+    expect(addOffsetToOrderBy('SELECT a FROM x ORDER BY a DESC, b')).toEqual({ sql: 'SELECT a FROM x ORDER BY a DESC, b OFFSET 0 ROWS', added: 1 })
+    expect(addOffsetToOrderBy('SELECT y.a FROM (SELECT a FROM x ORDER BY a) y ORDER BY y.a').sql)
+      .toBe('SELECT y.a FROM (SELECT a FROM x ORDER BY a OFFSET 0 ROWS) y ORDER BY y.a OFFSET 0 ROWS')
+    expect(addOffsetToOrderBy('SELECT TOP 5 a FROM x ORDER BY a').added).toBe(0)
+    expect(addOffsetToOrderBy('SELECT a FROM x ORDER BY a OFFSET 10 ROWS').added).toBe(0)
+    expect(addOffsetToOrderBy('SELECT ROW_NUMBER() OVER (ORDER BY a) AS rn FROM x').added).toBe(0)
+    expect(addOffsetToOrderBy('SELECT a FROM x UNION SELECT a FROM z ORDER BY a').sql).toBe('SELECT a FROM x UNION SELECT a FROM z ORDER BY a OFFSET 0 ROWS')
+    expect(addOffsetToOrderBy('').sql).toBe('')
   })
   it('QS046 comma join', () => { has('SELECT a.x FROM a, b WHERE a.id = b.id', 'QS046'); not('SELECT a.x FROM a JOIN b ON a.id = b.id', 'QS046') })
   it('QS047 other dialects', () => {
@@ -689,5 +701,51 @@ describe('MCE error list rules (QS045 to QS064)', () => {
   it('QS064 push join', () => {
     has('SELECT t._Value FROM _PushTag t JOIN _PushAddress p ON p._DeviceID = t._DeviceID', 'QS064')
     not('SELECT t._Value FROM _PushTag t JOIN _PushAddress p ON p._DeviceID = t._DeviceID AND p._APID = t._APID', 'QS064')
+  })
+})
+
+describe('QS065 ntext columns compared (feedback #1085)', () => {
+  const sql = "SELECT\ndistinct \n  DynamicEmailSubject\nFROM _Job\nwhere EmailName = 'BB_LimitedDrops'"
+  const q = (text) => lintSql(text).filter((d) => d.code === 'QS065')
+  it('flags DISTINCT on _Job.DynamicEmailSubject and casts it, keeping the name', () => {
+    const d = q(sql)
+    expect(d).toHaveLength(1)
+    const fixed = applyFix(sql, d[0].fixes[0])
+    expect(fixed).toContain('CAST(DynamicEmailSubject AS NVARCHAR(4000)) AS DynamicEmailSubject')
+    expect(q(fixed)).toHaveLength(0)
+  })
+  it('keeps an alias that is already there', () => {
+    const t = 'SELECT DISTINCT j.DynamicEmailSubject AS Subj FROM _Job j'
+    expect(applyFix(t, q(t)[0].fixes[0])).toBe('SELECT DISTINCT CAST(j.DynamicEmailSubject AS NVARCHAR(4000)) AS Subj FROM _Job j')
+  })
+  it('flags UNION without ALL, GROUP BY and ORDER BY', () => {
+    expect(q('SELECT DynamicEmailSubject FROM _Job UNION SELECT DynamicEmailSubject FROM _Job')).toHaveLength(2)
+    expect(q('SELECT DynamicEmailSubject FROM _Job UNION ALL SELECT DynamicEmailSubject FROM _Job')).toHaveLength(0)
+    const g = 'SELECT DynamicEmailSubject, COUNT(*) AS n FROM _Job GROUP BY DynamicEmailSubject'
+    expect(q(g)).toHaveLength(2)
+    const all = fixAll(g)
+    expect(q(all.sql)).toHaveLength(0)
+    expect(all.sql).toContain('GROUP BY CAST(DynamicEmailSubject AS NVARCHAR(4000))')
+    expect(q('SELECT TOP 5 JobID FROM _Job ORDER BY DynamicEmailSubject DESC')).toHaveLength(1)
+  })
+  it('leaves plain selects, other columns and casts alone', () => {
+    expect(q('SELECT DynamicEmailSubject FROM _Job')).toHaveLength(0)
+    expect(q('SELECT DISTINCT EmailSubject FROM _Job')).toHaveLength(0)
+    expect(q('SELECT DISTINCT CAST(DynamicEmailSubject AS NVARCHAR(4000)) AS S FROM _Job')).toHaveLength(0)
+    expect(q('SELECT TOP 5 CAST(DynamicEmailSubject AS NVARCHAR(4000)) AS DynamicEmailSubject FROM _Job ORDER BY DynamicEmailSubject')).toHaveLength(0)
+  })
+})
+
+describe('QS066 old outer join operators (feedback #1121)', () => {
+  const q = (text) => lintSql(text).filter((d) => d.code === 'QS066')
+  it('flags *= and =*', () => {
+    expect(q('SELECT a.x FROM a JOIN b ON a.id *= b.id')).toHaveLength(1)
+    expect(q('SELECT a.x FROM a JOIN b ON a.id*=b.id')[0].message).toMatch(/LEFT JOIN/)
+    expect(q('SELECT a.x FROM a JOIN b ON a.id =* b.id')[0].message).toMatch(/RIGHT JOIN/)
+  })
+  it('leaves stars and equals alone', () => {
+    expect(q('SELECT * FROM a WHERE a.id = 3')).toHaveLength(0)
+    expect(q('SELECT COUNT(*) AS n FROM a HAVING COUNT(*) = 2')).toHaveLength(0)
+    expect(q('SELECT a.x * 2 AS y FROM a WHERE a.n = 2 * a.m')).toHaveLength(0)
   })
 })

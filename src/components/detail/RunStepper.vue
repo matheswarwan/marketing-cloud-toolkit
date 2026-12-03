@@ -1,6 +1,7 @@
 <script setup>
+import ReportErrorButton from '@/components/results/ReportErrorButton.vue'
 import { ref } from 'vue'
-import { explainRunError } from '@/utils/runErrors.js'
+import ErrorExplanation from './ErrorExplanation.vue'
 import { AlertTriangle, Copy, Check, LogIn, RefreshCw } from 'lucide-vue-next'
 import Button from '@/components/ui/button/Button.vue'
 
@@ -64,7 +65,7 @@ function toggleWarnings(idx) {
 
     <!-- Completed summary banner -->
     <div v-if="completedSummary"
-      class="flex items-center gap-2 px-3.5 py-2.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+      class="flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
       <Check class="h-4 w-4 shrink-0" />
       {{ completedSummary }}
     </div>
@@ -134,7 +135,7 @@ function toggleWarnings(idx) {
             class="w-full p-1.5 flex flex-col gap-1 items-center bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded text-center">
             <span class="text-[10px] text-amber-800 dark:text-amber-300 leading-snug">{{ stepDetails[idx].prompt.text }}</span>
             <div class="flex gap-1">
-              <Button size="sm" class="h-6 text-[10px] bg-primary hover:bg-primary/90 text-white" @click="emit('prompt', true)">
+              <Button size="sm" class="h-6 text-[10px] bg-primary hover:bg-primary/90 text-primary-foreground rounded-full" @click="emit('prompt', true)">
                 {{ stepDetails[idx].prompt.confirmLabel || 'Yes' }}
               </Button>
               <Button variant="outline" size="sm" class="h-6 text-[10px]" @click="emit('prompt', false)">
@@ -148,19 +149,13 @@ function toggleWarnings(idx) {
             class="w-full p-1.5 flex flex-col gap-1 items-center bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded text-center">
             <template v-if="stepErrors[idx]?.includes('SESSION_EXPIRED')">
               <span class="text-[10px] text-red-700 dark:text-red-400 leading-snug">Session expired - please log in.</span>
-              <Button size="sm" class="h-6 text-[10px] bg-primary hover:bg-primary/90 text-white" @click="emit('login')">
+              <Button size="sm" class="h-6 text-[10px] bg-primary hover:bg-primary/90 text-primary-foreground rounded-full" @click="emit('login')">
                 <LogIn class="h-3 w-3 mr-1" /> Log in to SFMC
               </Button>
             </template>
             <template v-else>
-              <span class="text-[10px] text-red-700 dark:text-red-400 leading-snug wrap-break-word">{{ stepErrors[idx] }}</span>
-              <div v-if="explainRunError(stepErrors[idx], sql)" class="w-full text-left text-[10px] leading-snug text-foreground bg-card border border-border rounded p-1.5 space-y-0.5">
-                <div><b>Likely cause:</b> {{ explainRunError(stepErrors[idx], sql).cause }}</div>
-                <div v-if="explainRunError(stepErrors[idx], sql).fix"><b>Fix:</b> {{ explainRunError(stepErrors[idx], sql).fix }}</div>
-                <ul v-if="explainRunError(stepErrors[idx], sql).sqlHints.length" class="list-disc pl-4 text-muted-foreground">
-                  <li v-for="h in explainRunError(stepErrors[idx], sql).sqlHints" :key="h">{{ h }}</li>
-                </ul>
-              </div>
+              <span class="text-[10px] text-red-700 dark:text-red-400 leading-snug wrap-break-word">{{ stepErrors[idx] }}<ReportErrorButton :error="stepErrors[idx]" /></span>
+              <ErrorExplanation :message="stepErrors[idx]" :sql="sql" />
               <Button variant="outline" size="sm" class="h-6 text-[10px] border-red-300 dark:border-red-700 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40" @click="emit('retry', idx)">
                 <RefreshCw class="h-3 w-3 mr-1" /> Retry
               </Button>
@@ -171,6 +166,8 @@ function toggleWarnings(idx) {
       </div>
     </div>
 
+    <!-- A long wait explained (feedback #1076), under the whole track. -->
+    <p v-if="!completedSummary && stepStatuses[3] === 'running' && stepDetails[3]?.note" class="mt-2 text-[11px] leading-snug text-sky-800 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-900 rounded px-2.5 py-1.5" role="status" data-long-wait>{{ stepDetails[3].note }}</p>
   </div>
 </template>
 
@@ -201,8 +198,8 @@ function toggleWarnings(idx) {
 .step--pending .step-pill { background: hsl(var(--muted)); border-color: hsl(var(--border)); }
 
 /* Icon / label colours per state */
-.step--done    .step-icon  { color: white; }
-.step--done    .step-label { color: white; }
+.step--done    .step-icon  { color: hsl(var(--primary-foreground)); }
+.step--done    .step-label { color: hsl(var(--primary-foreground)); }
 .step--running .step-label { color: hsl(var(--primary)); }
 .step--error   .step-label { color: hsl(var(--destructive)); }
 .step--error   .step-icon  { color: hsl(var(--destructive)); }

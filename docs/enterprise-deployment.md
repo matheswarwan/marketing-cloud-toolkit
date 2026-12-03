@@ -26,7 +26,7 @@ Or with `ExtensionSettings`, which also lets you keep it off hosts it could othe
 }
 ```
 
-`runtime_blocked_hosts` above is optional: it stops the optional Query Studio capture from ever reading Heroku requests, even if a user turns it on.
+`runtime_blocked_hosts` above is optional: it stops the Query Studio capture from ever reading Heroku requests, whatever the user's setting.
 
 In the Google Admin console: Devices > Chrome > Apps & extensions > Users & browsers > add by ID, then set the installation policy.
 
@@ -36,13 +36,16 @@ The extension reads these keys from Chrome's managed storage (`chrome.storage.ma
 
 | Key | Effect |
 |---|---|
-| `disableHistory` | Runs are stored without their SQL; no capture of Query Studio runs, Content Builder email versions or Automation Studio activity versions. |
+| `disableHistory` | Runs are stored without their SQL; no capture of Query Studio runs, Content Builder email versions, CloudPage versions or Automation Studio activity versions. |
 | `disableShare` | No Share button; shared links are not imported. No SQL is ever sent to the share service. |
 | `disableFeedback` | No feedback form; nothing is sent to the feedback service. |
 | `disableFeedbackMetadata` | Feedback never offers technical details. |
 | `disableScreenshots` | Feedback never offers a screenshot. |
 | `disableContacts` | No Contacts page, and Contact Builder's request headers are not read. |
 | `disableDiagramforce` | No Open in Diagramforce (which sends table and column names to diagramforce.com). |
+| `disableDnsLookup` | No DNS checks on the Domains page (which send domain names to Cloudflare's public DNS resolver, cloudflare-dns.com). |
+| `disableJourneyWrites` | No Remove contacts from a journey (the only feature that changes journey data in Marketing Cloud; the user reviews and confirms each run). |
+| `disableAiAssist` | No AI features (Ask AI, Fix with AI, Explain, Summarize, Suggest types; Chrome's built-in model, on the computer; nothing is sent over the network). Users can also turn them off in Settings > Experimental. |
 
 A strict setup for a regulated organization:
 
@@ -53,7 +56,8 @@ A strict setup for a regulated organization:
   "disableFeedbackMetadata": true,
   "disableScreenshots": true,
   "disableContacts": true,
-  "disableDiagramforce": true
+  "disableDiagramforce": true,
+  "disableDnsLookup": true
 }
 ```
 
@@ -103,7 +107,7 @@ Check what a browser received at `chrome://policy` (Show policies with no value 
 
 ## 3. Network allow-lists
 
-The extension needs only Salesforce's domains: `*.exacttarget.com`, `*.marketingcloudapps.com`, `*.marketingcloud.com`, `*.salesforce-marketingcloud.com`. Optional, only when the matching feature is used: `sfmc-share-worker.mathes-btech.workers.dev` (Share), `query-saver-feedback.mathes-btech.workers.dev` (Feedback), `diagramforce.com` (Open in Diagramforce). Blocking the optional three at a proxy is a valid alternative to the policies above.
+The extension needs only Salesforce's domains: `*.exacttarget.com`, `*.marketingcloudapps.com`, `*.marketingcloud.com`, `*.salesforce-marketingcloud.com`. Optional, only when the matching feature is used: `sfmc-share-worker.mathes-btech.workers.dev` (Share), `query-saver-feedback.mathes-btech.workers.dev` (Feedback), `diagramforce.com` (Open in Diagramforce), `cloudflare-dns.com` (DNS checks on the Domains page). Blocking the optional four at a proxy is a valid alternative to the policies above.
 
 ## 4. Versions and pinning
 

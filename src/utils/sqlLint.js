@@ -55,8 +55,9 @@ const VALUE_WORDS = new Set([
 ])
 
 // T-SQL reserved keywords, plus DATE and TIME (ODBC reserved), which SFMC's
-// query check also trips over when used as a bare alias.
-const RESERVED = new Set(`ADD ALL ALTER AND ANY AS ASC AUTHORIZATION BACKUP BEGIN BETWEEN BREAK
+// query check also trips over when used as a bare alias. Also used to pick join
+// aliases (joinInsert.js).
+export const RESERVED = new Set(`ADD ALL ALTER AND ANY AS ASC AUTHORIZATION BACKUP BEGIN BETWEEN BREAK
 BROWSE BULK BY CASCADE CASE CHECK CHECKPOINT CLOSE CLUSTERED COALESCE COLLATE COLUMN COMMIT
 COMPUTE CONSTRAINT CONTAINS CONTAINSTABLE CONTINUE CONVERT CREATE CROSS CURRENT CURRENT_DATE
 CURRENT_TIME CURRENT_TIMESTAMP CURRENT_USER CURSOR DATABASE DBCC DEALLOCATE DECLARE DEFAULT
@@ -85,7 +86,8 @@ const NUMBER_TYPES = new Set([1, 6])
 
 const AGGREGATES = new Set(['COUNT', 'COUNT_BIG', 'SUM', 'AVG', 'MIN', 'MAX', 'STRING_AGG', 'STDEV', 'STDEVP', 'VAR', 'VARP', 'GROUPING', 'CHECKSUM_AGG', 'APPROX_COUNT_DISTINCT'])
 
-const FORBIDDEN_FUNCS = new Set([
+// Also left out of the editor's autocomplete (editor/sqlExtensions.js).
+export const FORBIDDEN_FUNCS = new Set([
   'DB_NAME', 'DB_ID', 'SERVERPROPERTY', 'DATABASEPROPERTYEX', 'OPENJSON', 'OPENROWSET',
   'OPENQUERY', 'OPENDATASOURCE', 'OPENXML', 'SUSER_NAME', 'SUSER_SNAME', 'SUSER_ID',
   'SUSER_SID', 'USER_NAME', 'USER_ID', 'HOST_NAME', 'HOST_ID', 'APP_NAME', 'ORIGINAL_LOGIN',
@@ -374,19 +376,22 @@ function findTable(scope, qual) {
   return null
 }
 
-// Field type of a column reference chain, or null when unknown.
-function columnType(ctx, scope, chain) {
+// Field of a column reference chain, or null when unknown.
+function columnField(ctx, scope, chain) {
   const parts = chain.parts.map(identName)
   const col = parts[parts.length - 1]
-  if (parts.length >= 2) {
-    const f = fieldNamed(fieldsFor(ctx, findTable(scope, parts[parts.length - 2])), col)
-    return f ? f.type : null
-  }
+  if (parts.length >= 2) return fieldNamed(fieldsFor(ctx, findTable(scope, parts[parts.length - 2])), col)
   // Unqualified: only when every table in the scope is known and exactly one has it.
   const known = scope.tables.map(t => fieldsFor(ctx, t))
   if (!known.length || known.some(f => !f)) return null
   const hits = known.map(f => fieldNamed(f, col)).filter(Boolean)
-  return hits.length === 1 ? hits[0].type : null
+  return hits.length === 1 ? hits[0] : null
+}
+
+// Field type of a column reference chain, or null when unknown.
+function columnType(ctx, scope, chain) {
+  const f = columnField(ctx, scope, chain)
+  return f ? f.type : null
 }
 
 const tableOf = (ctx, t) => t.derived ? ctx.sig[t.startIdx] : t.nameTok
@@ -613,6 +618,11 @@ function ruleEmptySelectItem(ctx) {
   return out
 }
 
+// ORDER BY ... OFFSET 0 ROWS keeps every row and makes the ORDER BY legal where SFMC
+// wraps the query or in a subquery (feedback #1093).
+const OFFSET_FIX_LABEL = 'Add OFFSET 0 ROWS'
+const offsetFix = (last) => ({ label: OFFSET_FIX_LABEL, changes: [{ from: last.end, to: last.end, insert: ' OFFSET 0 ROWS' }] })
+
 function ruleOrderByInSubquery(ctx) {
   const { sig } = ctx
   const out = []
@@ -622,7 +632,12 @@ function ruleOrderByInSubquery(ctx) {
     let offset = false
     for (let i = ob.body; i < ob.end; i++) if (isWord(sig[i], 'OFFSET') && sig[i].depth === sc.depth) offset = true
     if (offset) continue
-    out.push({ ...span(sig[ob.idx], sig[ob.idx + 1]), message: 'ORDER BY is not allowed in a subquery unless it also has TOP or OFFSET.' })
+    const last = sig[ob.end - 1]
+    out.push({
+      ...span(sig[ob.idx], sig[ob.idx + 1]),
+      message: 'ORDER BY is not allowed in a subquery unless it also has TOP or OFFSET.',
+      fixes: last ? [offsetFix(last)] : undefined,
+    })
   }
   return out
 }
@@ -1267,8 +1282,8 @@ function ruleOrderByTopLevel(ctx) {
     const last = sig[ob.end - 1]
     out.push({
       ...span(sig[ob.idx], sig[ob.idx + 1]),
-      message: 'ORDER BY without TOP is refused: SFMC runs the query as a subquery. A data extension keeps no order anyway; remove ORDER BY or add TOP.',
-      fixes: last ? [{ label: 'Remove ORDER BY', changes: [{ from: sig[ob.idx].start, to: last.end, insert: '' }] }] : undefined,
+      message: 'ORDER BY without TOP or OFFSET is refused: SFMC runs the query as a subquery. Run Query adds OFFSET 0 ROWS for you; add it here, or remove ORDER BY (a data extension keeps no order anyway).',
+      fixes: last ? [offsetFix(last), { label: 'Remove ORDER BY', changes: [{ from: sig[ob.idx].start, to: last.end, insert: '' }] }] : undefined,
     })
   }
   return out
@@ -1716,6 +1731,78 @@ function rulePushJoin(ctx) {
   return out
 }
 
+// QS066: *= and =* (the old outer join operators, feedback #1121). SFMC refuses the query with
+// "Old style JOIN (ANSI JOINs) syntax is not allowed", the same message as a comma join (QS046).
+// No automatic fix: the rewrite to LEFT / RIGHT JOIN ... ON moves the condition out of WHERE.
+function ruleOldOuterJoin(ctx) {
+  const { sig } = ctx
+  const out = []
+  for (let i = 0; i < sig.length; i++) {
+    const t = sig[i]
+    const n = sig[i + 1]
+    let side = null
+    let end = t
+    if (t.type === 'op' && t.value === '*=') side = 'LEFT'
+    else if (t.type === 'op' && t.value === '=' && n?.type === 'op' && n.value === '*' && n.start === t.end) { side = 'RIGHT'; end = n }
+    if (!side) continue
+    out.push({ ...span(t, end), message: `${side === 'LEFT' ? '*=' : '=*'} is the old outer join operator, which SFMC refuses ("Old style JOIN (ANSI JOINs) syntax is not allowed"). Write it as ${side} JOIN <table> ON <condition>.` })
+  }
+  return out
+}
+
+// QS065: an ntext column (_Job.DynamicEmailSubject) where SQL Server has to compare
+// values: SELECT DISTINCT, UNION / EXCEPT / INTERSECT without ALL, GROUP BY, ORDER BY.
+// SFMC refuses the query ("The ntext data type cannot be selected as DISTINCT because it
+// is not comparable"). CAST(x AS NVARCHAR(4000)) makes it comparable.
+function ruleNtextCompared(ctx) {
+  const { sig, sql } = ctx
+  const out = []
+  const text = (a, b) => sql.slice(sig[a].start, sig[b].end)
+  const ntextAt = (sc, ch) => columnField(ctx, sc, ch)?.ntext === true
+  const castFix = (a, b, keepName) => {
+    const name = keepName ? ` AS ${text(b, b)}` : ''
+    return { label: 'Use CAST(... AS NVARCHAR(4000))', changes: [{ from: sig[a].start, to: sig[b].end, insert: `CAST(${text(a, b)} AS NVARCHAR(4000))${name}` }] }
+  }
+  for (const sc of ctx.scopes) {
+    // A set operator without ALL removes duplicates across every branch of the chain.
+    const setOp = ctx.scopes.find(o => o.firstBranch === sc.firstBranch && o.setOpIdx != null && !isWord(sig[o.setOpIdx + 1], 'ALL'))
+    const why = sc.distinct ? 'SELECT DISTINCT' : setOp ? `${sig[setOp.setOpIdx].upper} without ALL` : sc.clauses.groupBy ? 'GROUP BY' : null
+    if (why) {
+      for (const it of sc.items) {
+        if (!it.bare || it.bare.star || !ntextAt(sc, it.bare)) continue
+        const col = identName(it.bare.parts[it.bare.parts.length - 1])
+        out.push({
+          from: sig[it.exprStart].start, to: sig[it.exprEnd].end,
+          message: `${col} is ntext, which SFMC cannot compare, so ${why} fails ("The ntext data type cannot be selected as DISTINCT because it is not comparable"). Use CAST(${col} AS NVARCHAR(4000)); longer values are cut at 4,000 characters.`,
+          fixes: [castFix(it.exprStart, it.exprEnd, !it.alias)],
+        })
+      }
+    }
+    for (const kw of ['groupBy', 'orderBy']) {
+      const cl = sc.clauses[kw]
+      if (!cl) continue
+      for (const { start: a, end: b } of splitOnCommas(sig, cl.body, cl.end, sc.depth)) {
+        if (b < a) continue
+        let e = b
+        if (kw === 'orderBy' && isWord(sig[e], 'ASC', 'DESC')) e--
+        const ch = chainAt(sig, a)
+        if (!ch || ch.end !== e) continue
+        const col = identName(ch.parts[ch.parts.length - 1])
+        // ORDER BY a select alias of the same name refers to that column, not the table's.
+        if (kw === 'orderBy' && ch.parts.length === 1 && sc.items.some(it => it.outName && eqi(it.outName, col) && !it.bare)) continue
+        if (!ntextAt(sc, ch)) continue
+        const words = kw === 'groupBy' ? 'GROUP BY' : 'ORDER BY'
+        out.push({
+          ...span(sig[a], sig[e]),
+          message: `${col} is ntext, which SFMC cannot sort or group, so ${words} ${col} fails. Use CAST(${col} AS NVARCHAR(4000)).`,
+          fixes: [castFix(a, e, false)],
+        })
+      }
+    }
+  }
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // Registry
 
@@ -1764,7 +1851,7 @@ const RULES = [
   { code: 'QS042', severity: 'info', title: 'ORDER BY column number', check: ruleOrderByNumber },
   { code: 'QS043', severity: 'warning', title: 'SELECT * instead of a column list', check: ruleSelectStar },
   { code: 'QS044', severity: 'warning', title: 'Output column name starts with an underscore', check: ruleUnderscoreName },
-  { code: 'QS045', severity: 'error', title: 'ORDER BY without TOP at the top level', check: ruleOrderByTopLevel },
+  { code: 'QS045', severity: 'warning', title: 'ORDER BY without TOP or OFFSET at the top level', check: ruleOrderByTopLevel },
   { code: 'QS046', severity: 'error', title: 'Tables separated by commas in FROM (old style join)', check: ruleCommaJoin },
   { code: 'QS047', severity: 'error', title: 'Syntax from another database (LIMIT, ||, CURRENT_DATE, ILIKE, ::, backticks)', check: ruleOtherDialect },
   { code: 'QS048', severity: 'error', title: 'Function from another database (NOW, IFNULL, NVL, SUBSTR, ...)', check: ruleOtherFunctions },
@@ -1784,6 +1871,8 @@ const RULES = [
   { code: 'QS062', severity: 'error', title: 'Text value in double quotes', check: ruleDoubleQuotedValue },
   { code: 'QS063', severity: 'warning', title: 'WHERE on a LEFT JOIN table makes it an INNER JOIN', check: ruleLeftJoinFilteredInWhere },
   { code: 'QS064', severity: 'warning', title: '_PushTag and _PushAddress joined without _APID', check: rulePushJoin },
+  { code: 'QS065', severity: 'error', title: 'ntext column in DISTINCT, UNION, GROUP BY or ORDER BY', check: ruleNtextCompared },
+  { code: 'QS066', severity: 'error', title: 'Old outer join operator *= or =*', check: ruleOldOuterJoin },
 ]
 
 /** Every rule, for a settings or help list. */
@@ -1833,6 +1922,26 @@ export function applyFix(sql, fix) {
   let out = sql
   for (const c of changes) out = out.slice(0, c.from) + (c.insert || '') + out.slice(c.to)
   return out
+}
+
+/**
+ * The SQL with OFFSET 0 ROWS added to every ORDER BY that has no TOP, OFFSET or FOR
+ * (QS045 at the top level, QS011 in subqueries), so SFMC accepts it (feedback #1093).
+ * Returns { sql, added } where added counts the clauses changed.
+ */
+export function addOffsetToOrderBy(sql) {
+  let text = typeof sql === 'string' ? sql : ''
+  const only = RULES.map((r) => r.code).filter((c) => c !== 'QS045' && c !== 'QS011')
+  let added = 0
+  for (let round = 0; round < 50; round++) {
+    const d = lintSql(text, { disabled: only }).find((x) => x.fixes?.[0]?.label === OFFSET_FIX_LABEL)
+    if (!d) break
+    const next = applyFix(text, d.fixes[0])
+    if (next === text) break
+    text = next
+    added++
+  }
+  return { sql: text, added }
 }
 
 /** Fixes that change what the query returns, so Fix all leaves them to the user. */

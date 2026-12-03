@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
-  tablesInSql, matchQuery, matchField, buildActivityIndex, deRefsInCode, codeRefsToDE, contentBlockRefs, assetText,
+  tablesInSql, matchQuery, matchField, settleUnqualified, buildActivityIndex, deRefsInCode, codeRefsToDE, contentBlockRefs, assetText,
   assetPlacesBlock, findValues, findPathMentions, collectProfileRefs, lineageEdges, lineageTree,
 } from '../usage/match.js'
 
@@ -92,6 +92,14 @@ describe('matchField', () => {
     expect(matchField({ targetKey: 'X', queryText: 'SELECT [Amount] FROM [Orders]' }, de, 'Amount')?.reads).toBe('yes')
     expect(matchField({ targetKey: 'X', queryText: 'SELECT * FROM Orders' }, de, 'Amount')?.reads).toBe('all')
   })
+  it('does not count an output name after AS as a read (live s10, #1106)', () => {
+    const sql = 'SELECT DE1.DateOfSent AS DateOfSent, DE2.RegistrationDate AS RegistrationDate FROM [Entry DE] AS DE1 JOIN [Orders] AS DE2 ON DE1.Id = DE2.Id'
+    expect(matchField({ targetKey: 'X', queryText: sql }, de, 'DateOfSent')).toBeNull()
+    expect(matchField({ targetKey: 'X', queryText: sql }, de, 'RegistrationDate')).toEqual({ writes: false, reads: 'yes' })
+    // A bare read elsewhere in the query still counts.
+    expect(matchField({ targetKey: 'X', queryText: 'SELECT DE1.Id AS Amount FROM [Entry DE] DE1 JOIN Orders o ON o.Id = DE1.Id WHERE Amount > 5' }, de, 'Amount')?.reads).toBe('maybe')
+    expect(matchField({ targetKey: 'X', queryText: 'SELECT CAST(Amount AS VARCHAR) AS A FROM Orders' }, de, 'Amount')?.reads).toBe('yes')
+  })
   it('writes when the query targets the DE and selects the column', () => {
     expect(matchField({ targetKey: 'ORD', queryText: 'SELECT s.Total AS Amount FROM Staging s' }, de, 'Amount')).toEqual({ writes: true, reads: null })
     expect(matchField({ targetKey: 'ORD', queryText: 'SELECT s.Total FROM Staging s' }, de, 'Amount')).toBeNull()
@@ -168,6 +176,23 @@ describe('lineage', () => {
   })
 })
 
+
+describe('settleUnqualified (feedback #1106)', () => {
+  const de = { id: 'D', name: 'Orders', customerKey: 'ORD' }
+  const q = { queryText: 'SELECT Amount FROM Orders o JOIN Customers c ON c.Id = o.CustId JOIN _Sent s ON s.SubscriberKey = c.Id' }
+  it('settles to yes when no other table has the field', () => {
+    const fields = { customers: ['Id', 'Email'], _sent: ['SubscriberKey', 'JobID'] }
+    expect(settleUnqualified(q, de, 'amount', (t) => fields[t.name.toLowerCase()] || null)).toEqual({ reads: 'yes', why: 'only' })
+  })
+  it('stays maybe when another table has a field of that name, and names it', () => {
+    const fields = { customers: ['Id', 'AMOUNT'], _sent: ['JobID'] }
+    expect(settleUnqualified(q, de, 'Amount', (t) => fields[t.name.toLowerCase()] || null)).toEqual({ reads: 'maybe', why: 'shared', table: 'Customers' })
+  })
+  it('stays maybe when a table could not be checked (a CTE, a missing DE)', () => {
+    expect(settleUnqualified(q, de, 'Amount', (t) => (t.name === 'Customers' ? ['Id'] : null))).toEqual({ reads: 'maybe', why: 'unknown' })
+  })
+})
+
 // ── The engine against a fake SFMC ─────────────────────────
 function stub(handler) {
   const calls = []
@@ -239,6 +264,26 @@ describe('findUsage', () => {
     expect(seen).toMatchObject({ queries: 'done', imports: 'done', automations: 'done', emailsends: 'done', journeys: 'done', assets: 'done', analyse: 'done' })
   })
 
+  it('gives the map its input: lineage in reach, every user, automations and entry events', async () => {
+    stub(sfmc)
+    const { findUsage } = await load()
+    const { buildUsageMap } = await import('../usage/graph.js')
+    const r = await findUsage('s7', { kind: 'de', de })
+    expect(r.map.focus).toMatchObject({ id: 'de:orders', label: 'Orders', type: 'de' })
+    const m = buildUsageMap(r.map, { depth: 'all' })
+    const node = (id) => m.nodes.find((n) => n.id === id)
+    const edge = (s, t) => m.edges.find((e) => e.source === s && e.target === t)
+    expect(edge('de:raw', 'act:300:Q1')).toMatchObject({ rel: 'reads' })
+    expect(edge('act:300:Q1', 'de:orders')).toMatchObject({ rel: 'writes' })
+    expect(node('act:300:Q1').sub).toBe('SQL Query · Nightly, step 1')
+    expect(edge('file:43:I1', 'act:43:I1')).toMatchObject({ rel: 'file' })
+    expect(edge('act:43:I1', 'de:orders')).toMatchObject({ rel: 'writes' })
+    expect(edge('de:orders', 'act:423:S1')).toMatchObject({ rel: 'uses', possible: true })
+    expect(edge('de:orders', 'act:e:EV1')).toMatchObject({ rel: 'entry' })
+    expect(edge('act:e:EV1', 'act:j:J1')).toMatchObject({ rel: 'entry' })
+    expect(node('act:j:J1')).toMatchObject({ type: 'journey', label: 'Welcome', parent: 'act:e:EV1' })
+  })
+
   it('reuses the cache and skips automations when nothing needs them', async () => {
     const calls = stub(sfmc)
     const { findUsage } = await load()
@@ -256,8 +301,40 @@ describe('findUsage', () => {
     const { findUsage } = await load()
     const r = await findUsage('s7', { kind: 'field', de, field: 'Amount' })
     expect(titles(r, 'queries')).toEqual(['Use orders', 'No text in list'])
+    const { buildUsageMap } = await import('../usage/graph.js')
+    const fm = buildUsageMap(r.map)
+    expect(r.map.focus).toMatchObject({ type: 'field', label: 'Amount', sub: 'Field of Orders · checked' })
+    expect(fm.edges.find((e) => e.source === r.map.focus.id && e.target === 'act:300:Q2')).toMatchObject({ rel: 'reads' })
     expect(titles(r, 'journeys')).toEqual(['Welcome'])
     expect(titles(r, 'content')).toEqual(['Receipt'])
+  })
+
+  it('settles unqualified field reads with the other tables\' fields (feedback #1106)', async () => {
+    const extra = [
+      { queryDefinitionId: 'Q5', name: 'Unqualified, only Orders has it', targetKey: 'R1', targetName: 'R1', queryText: 'SELECT Amount, c.Email FROM Orders o JOIN Customers c ON c.Id = o.CustId' },
+      { queryDefinitionId: 'Q6', name: 'Unqualified, Refunds has it too', targetKey: 'R2', targetName: 'R2', queryText: 'SELECT Amount FROM Orders o JOIN Refunds r ON r.Id = o.Id' },
+      { queryDefinitionId: 'Q7', name: 'Unqualified, CTE', targetKey: 'R3', targetName: 'R3', queryText: 'WITH x AS (SELECT Id FROM Other) SELECT Amount FROM Orders o JOIN x ON x.Id = o.Id' },
+    ]
+    const calls = stub((url, body) => {
+      if (url.includes('/automation/v1/queries/?')) return { count: 7, items: [...QUERIES, ...extra].map((q) => ({ ...q })) }
+      const name = decodeURIComponent((url.match(/[?&]name=([^&]+)/) || [])[1] || '').replace(/%/g, '')
+      if (url.includes('customobjects/category/0') && name) {
+        const known = { Customers: 'C1', Refunds: 'RF1' }
+        return { items: known[name] ? [{ id: known[name], name }] : [] }
+      }
+      if (/customobjects\/C1\/fields/.test(url)) return { fields: [{ name: 'Id' }, { name: 'Email' }] }
+      if (/customobjects\/RF1\/fields/.test(url)) return { fields: [{ name: 'Id' }, { name: 'Amount' }] }
+      return sfmc(url, body)
+    })
+    const { findUsage } = await load()
+    const r = await findUsage('s7', { kind: 'field', de, field: 'Amount' })
+    const badges = Object.fromEntries(r.sections.find((s) => s.id === 'queries').items.map((i) => [i.title, i.badges.map((b) => b.text).join(', ')]))
+    expect(badges['Unqualified, only Orders has it']).toBe('Reads (unqualified; no other table has this field)')
+    expect(badges['Unqualified, Refunds has it too']).toBe('Maybe reads (unqualified; Refunds has this field too)')
+    expect(badges['Unqualified, CTE']).toBe('Maybe reads (unqualified)')
+    expect(badges['Use orders']).toBe('Reads')
+    // Each other table is looked up once.
+    expect(calls.filter((c) => /customobjects\/C1\/fields/.test(c))).toHaveLength(1)
   })
 
   it('finds the automations an activity runs in', async () => {
@@ -266,6 +343,15 @@ describe('findUsage', () => {
     const r = await findUsage('s7', { kind: 'activity', typeId: 300, activityObjectId: 'Q2', name: 'Use orders', details: QUERIES[1] })
     expect(r.sections[0].items.map((i) => [i.title, i.lines[0]])).toEqual([['Nightly', 'Step 2']])
     expect(titles(r, 'tables')).toEqual(['Report', 'Orders'])
+    // Map: the automation above it, the DE it reads before it and the DE it writes after.
+    const { buildUsageMap } = await import('../usage/graph.js')
+    const m = buildUsageMap(r.map)
+    const focus = r.map.focus.id
+    expect(r.map.focus).toMatchObject({ type: 'query', label: 'Use orders' })
+    expect(m.edges.find((e) => e.source === 'auto:A1' && e.target === focus)).toMatchObject({ rel: 'runs', label: 'step 2' })
+    expect(m.nodes.find((n) => n.id === 'auto:A1').band).toBe(true)
+    expect(m.edges.find((e) => e.source === 'de:orders' && e.target === focus)).toMatchObject({ rel: 'reads' })
+    expect(m.edges.find((e) => e.source === focus && e.target === 'de:report')).toMatchObject({ rel: 'writes' })
   })
 
   it('lists what an automation touches', async () => {
@@ -283,6 +369,13 @@ describe('findUsage', () => {
     expect(titles(r, 'reads')).toEqual(['Orders', 'Raw'])
     expect(r.sections.find((s) => s.id === 'files').items[0].title).toMatch(/orders\.csv/)
     expect(titles(r, 'emails')).toEqual(['Monthly send'])
+    const { buildUsageMap } = await import('../usage/graph.js')
+    const m = buildUsageMap(r.map)
+    expect(r.map.focus).toMatchObject({ type: 'automation', label: 'Nightly' })
+    expect(m.edges.find((e) => e.source === 'de:raw' && e.target === r.map.focus.id)).toMatchObject({ rel: 'reads' })
+    expect(m.edges.find((e) => e.target === 'de:report')).toMatchObject({ rel: 'writes' })
+    expect(m.nodes.find((n) => n.id === 'de:report').sub).toBe('Data extension')
+    expect(m.nodes.some((n) => n.type === 'send' && n.label === 'Monthly send')).toBe(true)
   })
 
   it('finds journeys for an entry event, an email, a content block, a file location and profiles', async () => {
@@ -299,6 +392,67 @@ describe('findUsage', () => {
     expect(titles(loc, 'transfers')).toEqual(['Get file'])
     const prof = await findUsage('s7', { kind: 'profiles', profileType: 'sender' })
     expect(prof.sections.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([['Marketing (SP2)', ['Monthly send']], ['SP1', ['Welcome']]])
+    // Every kind has a map with something next to its focus.
+    const { buildUsageMap } = await import('../usage/graph.js')
+    const ev = await findUsage('s7', { kind: 'event', event: { id: 'EV1', name: 'Orders entry', eventDefinitionKey: 'DEAudience-1', dataExtensionName: 'Orders', dataExtensionId: 'DE-1' } })
+    const em = buildUsageMap(ev.map)
+    expect(em.edges.find((e) => e.source === 'de:orders' && e.target === ev.map.focus.id)).toMatchObject({ rel: 'entry' })
+    expect(em.edges.find((e) => e.source === ev.map.focus.id && e.target === 'act:j:J1')).toMatchObject({ rel: 'entry' })
+    const mm = buildUsageMap(email.map)
+    expect(mm.edges.filter((e) => e.rel === 'sends').map((e) => e.target).sort()).toEqual(['act:42:E1', 'act:j:J1'])
+    expect(mm.nodes.some((n) => n.id === 'auto:A1')).toBe(true) // the Send Email activity's automation
+    expect(buildUsageMap(block.map).edges.map((e) => e.target)).toEqual(['act:a:10'])
+    expect(buildUsageMap(loc.map).nodes.map((n) => n.type).sort()).toEqual(['automation', 'import', 'location', 'transfer'])
+    const pm = buildUsageMap(prof.map)
+    expect(pm.nodes.filter((n) => n.type === 'profile').map((n) => n.label)).toEqual(['Sender profiles', 'Marketing (SP2)', 'SP1'])
+  })
+
+  it('checks every journey version and names the automation behind an entry event (live test, 2026-11-07)', async () => {
+    const urls = []
+    stub((url) => {
+      urls.push(url)
+      if (url.includes('/interactions?')) return { count: 3, items: [
+        { id: 'J1', name: 'Welcome', version: 3, status: 'Draft' }, { id: 'J1', name: 'Welcome', version: 1, status: 'Unpublished' },
+        { id: 'J1', name: 'Welcome', version: 2, status: 'Published' }] }
+      if (url.includes('/interactions/J1')) {
+        const v = Number(new URL(url).searchParams.get('versionNumber'))
+        if (v === 1) return new Error('SFMC API error 404: Interaction matching criteria not found')
+        if (!v) return { id: 'J1', version: 3, status: 'Draft', triggers: [] }
+        return { id: 'J1', version: v, status: v === 2 ? 'Published' : 'Draft', triggers: v === 2 ? [{ metaData: { eventDefinitionKey: 'DEAudience-9' } }] : [] }
+      }
+      if (url.includes('/automation/v1/automations/AUTO-1')) return { id: 'AUTO-1', name: 'Entry automation' }
+      return {}
+    })
+    const { findUsage } = await load()
+    const r = await findUsage('s5', { kind: 'event', event: { id: 'EV9', eventDefinitionKey: 'DEAudience-9', automationId: 'AUTO-1' } })
+    expect(urls.some((u) => u.includes('mostRecentVersionOnly=false'))).toBe(true)
+    const journeys = r.sections.find((s) => s.id === 'journeys')
+    expect(journeys.items.map((i) => [i.title, i.status, i.version, i.route])).toEqual([['Welcome', 'Published', 2, '/journeys/J1?version=2']])
+    expect(journeys.items[0].lines).toEqual(['Version 2'])
+    // Version 1 answered 404; the newest version's steps are not taken for it.
+    const de = await findUsage('s5', { kind: 'de', de: { id: 'DE-9', name: 'Nothing' } })
+    expect(de.sections.find((s) => s.id === 'journeys').note).toBe('1 journey version could not be read.')
+    const auto = r.sections.find((s) => s.id === 'automation').items[0]
+    expect([auto.title, auto.lines[0]]).toEqual(['Entry automation', 'ID AUTO-1'])
+  })
+
+  it('shows one item per journey for the versions that match, opening the published one', async () => {
+    stub((url) => {
+      if (url.includes('/interactions?')) return { count: 3, items: [
+        { id: 'J7', name: 'Promo', version: 3, status: 'Draft' }, { id: 'J7', name: 'Promo', version: 2, status: 'Published' },
+        { id: 'J7', name: 'Promo', version: 1, status: 'Unpublished' }] }
+      if (url.includes('/interactions/J7')) {
+        const v = Number(new URL(url).searchParams.get('versionNumber'))
+        return { id: 'J7', version: v, triggers: [{ metaData: { eventDefinitionKey: 'APIEvent-7' } }] }
+      }
+      return {}
+    })
+    const { findUsage } = await load()
+    const r = await findUsage('s6', { kind: 'event', event: { id: 'EV7', eventDefinitionKey: 'APIEvent-7', automationId: '00000000-0000-0000-0000-000000000000' } })
+    const items = r.sections.find((s) => s.id === 'journeys').items
+    expect(items.map((i) => [i.key, i.status, i.route])).toEqual([['j:J7', 'Published', '/journeys/J7?version=2']])
+    expect(items[0].lines).toEqual(['Version 2', 'Also in version 3 (Draft), version 1 (Unpublished)'])
+    expect(r.sections.find((s) => s.id === 'automation')).toBeUndefined()
   })
 
   it('keeps going when a source fails, and stops when asked', async () => {

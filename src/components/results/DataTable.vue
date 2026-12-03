@@ -12,18 +12,22 @@ import { Columns3, ArrowUp, ArrowDown, ArrowUpDown, Filter, X } from 'lucide-vue
 import { sortRows, filterRows, nextSort, isSortable, isFilterable } from '@/utils/tableSort.js'
 
 const props = defineProps({
-  columns: { type: Array, required: true }, // [{ key, label, class?, hideable? }]
+  // Extra classes for one row, e.g. the row whose details are open (redesign, #1031).
+  rowClass: { type: Function, default: null },
+  columns: { type: Array, required: true }, // [{ key, label, class?, hideable?, hidden? (hidden until shown) }]
   rows: { type: Array, required: true },
   rowKey: { type: String, default: 'id' },
   storageKey: { type: String, default: '' },
   expanded: { type: Set, default: () => new Set() },
   emptyText: { type: String, default: 'Nothing to show.' },
 })
-const emit = defineEmits(['shown'])
+// shown: rows left by the filters (null when none); ordered: every row as shown, in order.
+const emit = defineEmits(['shown', 'ordered'])
 
-const hidden = ref(new Set())
+// Columns marked hidden start hidden until the table's Columns menu is used (#1040).
+const hidden = ref(new Set(props.columns.filter((c) => c.hidden).map((c) => c.key)))
 try {
-  const saved = props.storageKey && JSON.parse(localStorage.getItem(`toolkit_cols_${props.storageKey}`) || '[]')
+  const saved = props.storageKey && JSON.parse(localStorage.getItem(`toolkit_cols_${props.storageKey}`) || 'null')
   if (Array.isArray(saved)) hidden.value = new Set(saved)
 } catch { /* storage blocked */ }
 
@@ -52,7 +56,7 @@ function toggleFilters() {
 }
 
 const shownRows = computed(() => sortRows(filterRows(props.rows, props.columns, filters.value), props.columns, sort.value))
-watch(shownRows, (list) => emit('shown', filtering.value ? list : null), { immediate: true })
+watch(shownRows, (list) => { emit('shown', filtering.value ? list : null); emit('ordered', list) }, { immediate: true })
 
 function toggle(key) {
   const next = new Set(hidden.value)
@@ -115,7 +119,7 @@ function toggle(key) {
           <tr v-if="!rows.length"><td :colspan="visible.length" class="px-3 py-6 text-center text-muted-foreground">{{ emptyText }}</td></tr>
           <tr v-else-if="!shownRows.length"><td :colspan="visible.length" class="px-3 py-6 text-center text-muted-foreground">No rows match the filters.</td></tr>
           <template v-for="row in shownRows" :key="row[rowKey]">
-            <tr class="border-b border-border last:border-0 hover:bg-muted/40 align-top">
+            <tr class="border-b border-border last:border-0 hover:bg-muted/40 align-top" :class="rowClass ? rowClass(row) : ''">
               <td v-for="c in visible" :key="c.key" class="px-3 py-2" :class="c.class">
                 <slot :name="`cell-${c.key}`" :row="row">{{ row[c.key] ?? '' }}</slot>
               </td>

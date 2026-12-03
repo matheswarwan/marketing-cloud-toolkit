@@ -7,15 +7,18 @@
 //   SFMC_CONNECT_APP { stack, appId }                 warm up one app's session
 //   SFMC_WARM_UP { stack, force }                     start the missing app sessions when at least one exists
 //   SFMC_FETCH { url, method, body, bootstrap }       → { data } or { error, code, status }
+//   SFMC_SOAP_RETRIEVE { request }                     → { data: response XML } (Retrieve only)
 //   SAVE_RECORDS { records }, RENAME_QUERY { id, name }, IMPORT_SHARED_QUERY { records }
 //   WATCH_CHECK { stack, force }, WATCH_BADGE          watched automations (watches.js)
 //   OPEN_APP { path }                                 open app.html#<path> (Automation Summary tab, dashboard card)
 //   AUTOMATION_SUMMARY { stack, id }                  one automation with each activity described (automationSummary.js, Automation Summary tab)
 //   DASHBOARD_SUMMARY { stack, force }                automations and journeys for the dashboard card (dashboard.js)
+//   JOB_NOTIFY { title, message, path }              Chrome notification for a finished background job, if permitted (jobNotify.js)
 //   OPEN_SFMC_LINK { url }                            open an SFMC deep link and keep it (deepLinks.js)
 //   SFMC_CONTEXT_CAPTURED, MCA_TOKEN_CAPTURED         from content.js
 //   PING
 
+import { soapRetrieve } from './soap.js'
 import {
   rememberActiveStack, noteRequestStack, resolveAndPublish, getStacks, setStackOverride,
   captureContext, getSession, forgetStack, onForgetStack,
@@ -24,8 +27,11 @@ import { restoreCsrfTokens, sniffCsrf, getCoreCsrf } from './csrf.js'
 import { restorePageHeaders, sniffPageHeaders } from './pageHeaders.js'
 import { restoreJbCsrf, sniffJbCsrf } from './jbCsrf.js'
 import { automationSummary } from './automationSummary.js'
+import { stackFromPageUrl } from './apps.js'
+import { noteContextSwitch, forgetAppUnits } from './appBu.js'
+import { clearCurrentBusinessUnit } from './businessUnit.js'
 import {
-  getMcaToken, isMcaTokenReady, mintBackoff, dropMcaToken, handleCapturedToken, setOnMintFailure,
+  getMcaToken, isMcaTokenReady, mintBackoff, dropMcaToken, handleCapturedToken, setOnMintFailure, clearMintBackoff, handleMintTabUpdate, handleRenewTabUpdate, isMintTab,
 } from './mcaToken.js'
 import { sessionStatus, connectApp, warmUpMissing } from './sessions.js'
 import { sfmcFetch } from './fetchProxy.js'
@@ -39,11 +45,12 @@ import { QUERY_STUDIO_CREATE_URLS } from '../utils/queryStudio.js'
 import { watchPolicy, getPolicy } from './policy.js'
 import { sharedQueryRecords } from './sharedImport.js'
 import { messageAllowed } from './senders.js'
-import { makeRoom } from './storageRoom.js'
+import { makeRoom, slimStoredAssets } from './storageRoom.js'
 import { watchForUpdates } from './updates.js'
 import { checkWatches, updateBadge } from './watches.js'
 import { getDashboardSummary } from './dashboard.js'
 import { captureActivity, activitySaveCompleted } from './activityCapture.js'
+import { notifyJob, listenForJobClicks } from './jobNotify.js'
 
 onForgetStack(dropMcaToken)
 setOnMintFailure(forgetStack)
@@ -54,8 +61,11 @@ loadEmailSaverPrefs()
 watchForUpdates()
 watchPolicy()
 // Without unlimitedStorage, an install that grew past the 10 MB limit drops old email versions.
-chrome.runtime.onInstalled?.addListener(() => { makeRoom(0) })
+// On update: drop the content copies older saves kept (feedback #1086), then make room.
+chrome.runtime.onInstalled?.addListener(() => { slimStoredAssets().catch(() => 0).then(() => makeRoom(0)) })
 updateBadge()
+// Clicks on finished-job notifications go back to the job's page (feedback #1092).
+listenForJobClicks()
 
 const APP_PAGE = 'app.html'
 
@@ -69,19 +79,28 @@ chrome.tabs?.onActivated?.addListener(({ tabId }) => {
   chrome.tabs.get(tabId, (tab) => { if (!chrome.runtime.lastError && tab) rememberActiveStack(tab.url, tab.id) })
 })
 chrome.tabs?.onUpdated?.addListener((tabId, info, tab) => {
-  if (info.status === 'complete' && tab?.active) rememberActiveStack(tab.url, tab.id)
+  if (info.url && isMintTab(tabId)) handleMintTabUpdate(tabId, info.url)
+  if (isMintTab(tabId)) handleRenewTabUpdate(tabId, info, tab)
+  if (info.status !== 'complete') return
+  if (tab?.active) rememberActiveStack(tab.url, tab.id)
+  // A logged-in SFMC page: the session may be new, so a failed token is asked again (feedback #1104).
+  if (!isMintTab(tabId) && isSfmcUrl(tab?.url) && isLoggedInUrl(tab.url)) clearMintBackoff(stackFromPageUrl(tab.url))
 })
 
 chrome.storage?.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return
   const prefs = {}
-  for (const k of ['_emailSaverEnabled', '_emailSaveDebounce']) if (k in changes) prefs[k] = changes[k].newValue
+  for (const k of ['_emailSaverEnabled', '_emailSaveDebounce', '_cloudPageSaverEnabled']) if (k in changes) prefs[k] = changes[k].newValue
   applyEmailSaverPrefs(prefs)
 })
 
 // The stack of stackless pages (mc.exacttarget.com, feedback #76): see stack.js.
 chrome.webRequest?.onBeforeRequest.addListener(
   noteRequestStack, { urls: ['https://*.exacttarget.com/*', 'https://*.marketingcloudapps.com/*'] })
+// A business unit switch in SFMC: apps that stay in their unit are checked again (appBu.js).
+chrome.webRequest?.onBeforeRequest.addListener(
+  (d) => noteContextSwitch(d, (stack) => { clearCurrentBusinessUnit(stack); forgetAppUnits(stack) }),
+  { urls: ['https://*.exacttarget.com/cloud/context-switch.html*'] })
 chrome.webRequest?.onBeforeSendHeaders.addListener(
   sniffCsrf, { urls: ['https://*.exacttarget.com/*'] }, ['requestHeaders', 'extraHeaders'])
 // Contact Builder's own headers for the contacts calls (pageHeaders.js).
@@ -150,6 +169,8 @@ const handlers = {
     return { result: await warmUpMissing(stack, { force: !!m.force, onLoggedOut: forgetStack }) }
   },
   SFMC_FETCH: async (m) => ({ data: await sfmcFetch(m) }),
+  // Read-only SOAP Retrieve for an allowlist of objects (background/soap.js).
+  SFMC_SOAP_RETRIEVE: async (m) => ({ data: await soapRetrieve(m.request || {}) }),
   SAVE_RECORDS: async (m) => { await saveRecords(m.records || {}); return { status: 'OK' } },
   // From share-handler.js on a share page only: one query record, known fields only.
   IMPORT_SHARED_QUERY: async (m, sender) => {
@@ -175,11 +196,12 @@ const handlers = {
     createTab(nextTo(sender?.tab, { url: chrome.runtime.getURL(`${APP_PAGE}#${path}`) }))
     return { ok: true }
   },
+  JOB_NOTIFY: (m, sender) => notifyJob(m, sender),
   // From the Marketing Cloud Toolkit card on SFMC's dashboard page (public/dashboardPanel.js, feedback #65).
   DASHBOARD_SUMMARY: async (m) => ({ summary: await getDashboardSummary(m.stack, { force: !!m.force }) }),
   OPEN_SFMC_LINK: async (m, sender) => {
     let ok = false
-    try { const u = new URL(m.url); ok = u.protocol === 'https:' && /^mc\.s\d+\.exacttarget\.com$/i.test(u.hostname) } catch { /* not a URL */ }
+    try { const u = new URL(m.url); ok = u.protocol === 'https:' && /^mc\.(?:s\d+\.)?exacttarget\.com$/i.test(u.hostname) } catch { /* not a URL */ }
     if (!ok) return { error: 'Not an SFMC link.' }
     return openSfmcLink(m.url, sender?.tab)
   },

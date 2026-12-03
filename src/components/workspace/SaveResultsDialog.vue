@@ -1,6 +1,7 @@
 <script setup>
 // Save results to a data extension: the rows loaded in the results go into an existing
 // data extension (Append or Update) or a new one made from the query's columns.
+import ReportErrorButton from '@/components/results/ReportErrorButton.vue'
 import { computed, ref, watch } from 'vue'
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'radix-vue'
 import { Loader2, X, Database } from 'lucide-vue-next'
@@ -62,6 +63,11 @@ watch(deQuery, (q) => {
 
 const partial = computed(() => props.totalCount != null && props.totalCount > props.rows.length)
 
+// Ask before overwriting (feedback #1028): Update changes the rows that share a primary key.
+const updateOk = ref(false)
+watch([mode, existingDE, targetMode], () => { updateOk.value = false })
+const needsUpdateOk = computed(() => targetMode.value === 'existing' && mode.value === 'upsert' && !!existingDE.value)
+
 async function save() {
   error.value = ''
   if (targetMode.value === 'existing' && !existingDE.value) { error.value = 'Pick the data extension.'; return }
@@ -119,6 +125,10 @@ async function save() {
                 <label class="flex items-center gap-1.5"><input v-model="mode" type="radio" value="append" /> Append (add the rows)</label>
                 <label class="flex items-center gap-1.5"><input v-model="mode" type="radio" value="upsert" /> Update (add or update by primary key)</label>
               </div>
+              <label v-if="needsUpdateOk" class="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 px-2 py-1.5">
+                <input v-model="updateOk" type="checkbox" class="mt-0.5" />
+                <span>Rows in <b>{{ existingDE.name }}</b> with the same primary key are <b>overwritten</b> by these. I understand.</span>
+              </label>
             </template>
             <template v-else>
               <label class="block space-y-1">
@@ -135,12 +145,12 @@ async function save() {
             <p v-if="result.dropped.length" class="text-amber-700 dark:text-amber-300">Left out (no field in the data extension): {{ result.dropped.join(', ') }}</p>
             <p class="text-muted-foreground">SFMC processes them in the background; rows it refuses (wrong type, too long, duplicate key on Append) are not reported here.</p>
           </template>
-          <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
+          <p v-if="error" class="text-red-600" role="alert">{{ error }}<ReportErrorButton /></p>
         </div>
         <div class="flex items-center justify-end gap-2 px-4 py-3 border-t border-border shrink-0">
           <template v-if="step !== 'done'">
             <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="step === 'saving'" @click="emit('close')">Cancel</Button>
-            <Button size="sm" class="h-8 text-xs" :disabled="step === 'saving' || !rows.length" @click="save">
+            <Button size="sm" class="h-8 text-xs" :disabled="step === 'saving' || !rows.length || (needsUpdateOk && !updateOk)" :title="needsUpdateOk && !updateOk ? 'Tick the overwrite box first' : ''" @click="save">
               <Loader2 v-if="step === 'saving'" class="h-3.5 w-3.5 mr-1 animate-spin" /> Save rows
             </Button>
           </template>

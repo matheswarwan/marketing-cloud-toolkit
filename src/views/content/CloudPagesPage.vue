@@ -1,28 +1,33 @@
 <script setup>
 // CloudPages (SFMC Automation Viewer's CloudPage Finder): search CloudPage assets,
 // get each page's public URL and folder (one or all), export to Excel or a document.
-import { computed, reactive, ref } from 'vue'
-import { Search, Loader2, Link2, FolderTree, FileSpreadsheet, RefreshCw, ExternalLink, Code2 } from 'lucide-vue-next'
+import { computed, reactive, ref, watch } from 'vue'
+import { Search, Loader2, Link2, FolderTree, FileSpreadsheet, RefreshCw, ExternalLink, Code2, Globe } from 'lucide-vue-next'
 import DataTable from '@/components/results/DataTable.vue'
 import DownloadMenu from '@/components/results/DownloadMenu.vue'
 import StatusBadge from '@/components/results/StatusBadge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import SfmcErrorNotice from '@/components/results/SfmcErrorNotice.vue'
 import CloudPageSourceDialog from '@/components/content/CloudPageSourceDialog.vue'
+import ContentFolderTree from '@/components/content/ContentFolderTree.vue'
+import ContentTabs from '@/components/content/ContentTabs.vue'
+import { cachedList, storedList, saveList } from '@/utils/listCache.js'
+import { savedAgo } from '@/utils/localCache.js'
 import { withReconnect, searchError } from '@/utils/sfmcErrors.js'
 import { useStack, whenStack } from '@/composables/useStack.js'
 import { exportBaseName } from '@/utils/exportName.js'
 import { useRouteSearch } from '@/composables/useRouteSearch.js'
 import { showToast } from '@/composables/useToast.js'
-import { searchCloudPages, resolveCloudPageUrl, fetchCloudPageFolderPath, clearCloudPageCaches, isSystemCloudPage, CP_PAGE_SIZE } from '@/utils/cloudPagesApi.js'
+import { cloudPageChanges, searchCloudPages, resolveCloudPageUrl, fetchCloudPageFolderPath, clearCloudPageCaches, isSystemCloudPage, CP_PAGE_SIZE } from '@/utils/cloudPagesApi.js'
 import { runInBatches } from '@/utils/batchRunner.js'
 import { downloadWorkbook } from '@/utils/exportDoc.js'
-import { formatDateTime, formatDate } from '@/utils/format.js'
+import { formatDateTime, formatDate, plural } from '@/utils/format.js'
 
 const { stack } = useStack()
 const query = ref('')
 const searched = ref(null)
 const pages = ref([])
+const listFolder = ref(null) // folder id the list shows in full (#1119), else null
 const total = ref(0)
 const pageNo = ref(1)
 const loading = ref(false)
@@ -35,18 +40,36 @@ const paths = reactive({}) // id → { status, path }
 const busy = reactive({ urls: false, paths: false })
 // The page whose preview and source are open (feedback #1010).
 const viewing = ref(null)
+// Folder tree (feedback #1059): picking a folder lists its CloudPages.
+const folder = ref(null)
+const tree = ref(null)
+watch(folder, () => search('open'))
 
 const shown = computed(() => pages.value.filter((p) => (!hideUnpublished.value || p.status === 'Published') && (!hideSystem.value || !isSystemCloudPage(p.name))))
 
-async function search() {
+// Feedback #1069: stored for 30 days; a folder shows its stored list without a call,
+// Search reads only the changes, Refresh reads it all again.
+const listInfo = ref(null)
+const cpParams = () => ({ query: query.value.trim(), folderId: folder.value?.id ?? null })
+async function search(mode = 'search') {
   if (!stack.value) { error.value = 'Not connected to Marketing Cloud. Log in to SFMC in this browser.'; return }
   loading.value = true
   error.value = ''
+  const params = cpParams()
   try {
-    const r = await withReconnect(stack.value, () => searchCloudPages(stack.value, query.value, 1))
+    let r = mode === 'open' ? await storedList(stack.value, 'cloudpages', params) : null
+    if (r) r = { ...r, mode: 'stored' }
+    else r = await withReconnect(stack.value, () => cachedList({
+      stack: stack.value, kind: 'cloudpages', params, force: mode === 'refresh',
+      full: () => searchCloudPages(stack.value, params.query, 1, params.folderId),
+      changes: (since) => cloudPageChanges(stack.value, params.query, params.folderId, since),
+      sortBy: (x, y) => String(y.modifiedDate || '').localeCompare(String(x.modifiedDate || '')),
+    }))
     pages.value = r.items
+    listFolder.value = params.folderId != null && !params.query ? params.folderId : null // tree items (#1119)
     total.value = r.total
-    pageNo.value = 1
+    listInfo.value = { savedAt: r.savedAt, mode: r.mode, changed: r.changed }
+    pageNo.value = Math.max(1, Math.ceil(r.items.length / CP_PAGE_SIZE))
     searched.value = query.value.trim()
     for (const p of r.items) if (p.url) urls[p.id] = { status: 'ok', url: p.url }
   } catch (e) {
@@ -59,9 +82,11 @@ async function search() {
 async function loadMore() {
   loadingMore.value = true
   try {
-    const r = await searchCloudPages(stack.value, searched.value, pageNo.value + 1)
-    pages.value = [...pages.value, ...r.items]
+    const r = await searchCloudPages(stack.value, searched.value, pageNo.value + 1, folder.value?.id)
+    const have = new Set(pages.value.map((p) => p.id))
+    pages.value = [...pages.value, ...r.items.filter((p) => !have.has(p.id))]
     pageNo.value++
+    saveList(stack.value, 'cloudpages', cpParams(), pages.value, total.value)
     for (const p of r.items) if (p.url) urls[p.id] = { status: 'ok', url: p.url }
   } catch (e) {
     showToast(`Could not load more: ${e.message}`)
@@ -91,7 +116,8 @@ function refresh() {
   clearCloudPageCaches()
   for (const k of Object.keys(paths)) delete paths[k]
   for (const k of Object.keys(urls)) delete urls[k]
-  if (searched.value !== null) search()
+  tree.value?.reload(true)
+  if (searched.value !== null) search('refresh')
 }
 
 const exportOpen = ref(false)
@@ -140,7 +166,8 @@ const columns = [
 <template>
   <div class="h-full flex flex-col">
     <div class="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-border bg-card">
-      <form class="flex items-center gap-2" @submit.prevent="search">
+      <ContentTabs section="cloudpages" />
+      <form class="flex items-center gap-2" @submit.prevent="search('search')">
         <div class="relative">
           <Search class="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input v-model="query" type="search" placeholder="Name, content or key (empty lists all)" aria-label="CloudPage search"
@@ -159,13 +186,17 @@ const columns = [
       </template>
       <Button variant="ghost" size="icon" class="h-8 w-8" title="Refresh: forget cached URLs and folders" @click="refresh"><RefreshCw class="h-4 w-4" /></Button>
     </div>
-    <div class="flex-1 min-h-0 overflow-y-auto p-4">
-      <SfmcErrorNotice :error="error" :retrying="loading" @retry="search" />
+    <div class="flex-1 min-h-0 flex max-[760px]:flex-col">
+    <ContentFolderTree ref="tree" v-model="folder" :stack="stack" category-type="cloudpages" all-label="All CloudPages" :all-icon="Globe" :items="shown" :items-folder="listFolder" :items-total="total" :item-icon="Globe" :active-item="viewing?.id" @item="(p) => (viewing = p)" class="w-60 shrink-0 border-r border-border max-[760px]:w-full max-[760px]:max-h-48 max-[760px]:border-r-0 max-[760px]:border-b" />
+    <div class="flex-1 min-w-0 overflow-y-auto p-4">
+      <SfmcErrorNotice :error="error" :retrying="loading" @retry="search('search')" />
       <div v-if="searched === null && !loading" class="max-w-md mx-auto mt-12 text-center text-sm text-muted-foreground">
         Search CloudPages by name, content or key, or search with an empty box to list all.
       </div>
       <template v-else-if="searched !== null">
-        <p class="mb-2 text-xs text-muted-foreground">{{ total.toLocaleString() }} found{{ searched ? ` for "${searched}"` : '' }}, {{ shown.length }} shown.</p>
+        <p class="mb-2 text-xs text-muted-foreground">{{ total.toLocaleString() }} found{{ folder ? ` in ${folder.name}` : '' }}{{ searched ? ` for "${searched}"` : '' }}, {{ shown.length }} shown.
+          <template v-if="listInfo?.mode === 'stored'"> Stored {{ savedAgo(listInfo.savedAt) }}: Search reads only the changes, Refresh reads all.</template>
+          <template v-else-if="listInfo?.mode === 'delta'"> Stored list, {{ listInfo.changed ? `${plural(listInfo.changed, 'change')} read from SFMC` : 'no changes in SFMC since the last read' }}.</template></p>
         <DataTable :columns="columns" :rows="shown" row-key="id" storage-key="cloudpages" empty-text="No CloudPages found.">
           <template #cell-name="{ row }">
             <span class="font-medium">{{ row.name }}</span>
@@ -190,6 +221,7 @@ const columns = [
           <Button variant="outline" size="sm" class="h-8 text-xs" :disabled="loadingMore" @click="loadMore"><Loader2 v-if="loadingMore" class="h-3.5 w-3.5 mr-1 animate-spin" /> Load {{ Math.min(50, total - pages.length) }} more ({{ pages.length }} of {{ total }})</Button>
         </div>
       </template>
+    </div>
     </div>
 
     <CloudPageSourceDialog :page="viewing" :stack="stack" @close="viewing = null" />

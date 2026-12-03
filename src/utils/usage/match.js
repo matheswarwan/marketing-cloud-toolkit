@@ -101,12 +101,33 @@ export function matchField(q, de, field) {
     }
     if (!reads) {
       const bare = new RegExp(`(?<![.\\w-])(?:\\[${f}\\]|${f}(?![\\w-]))(?!\\s*\\.)`, 'i')
-      if (bare.test(text)) reads = tables.length === 1 ? 'yes' : 'maybe'
+      // Names after AS are output columns (or table aliases, or CAST types), not reads: in
+      // `DE1.DateOfSent AS DateOfSent` the bare DateOfSent is the output name (live s10, #1106).
+      if (bare.test(text.replace(/\bAS\s+(?:\[[^\]]*\]|[\w-]+)/gi, ' '))) reads = tables.length === 1 ? 'yes' : 'maybe'
       else if (tables.length === 1 && /\bselect\s+(?:top\s+\d+\s+)?(?:distinct\s+)?\*/i.test(text)) reads = 'all'
     }
   }
   if (!writes && !reads) return null
   return { writes, reads }
+}
+
+/**
+ * Settles a 'maybe' from matchField (feedback #1106): an unqualified column in a query
+ * that reads several tables belongs to this DE when no other table of the query has a
+ * field of that name. `fieldsOf(table)` gives `{ name, ent }`'s field names, or null when
+ * the table could not be looked up (a CTE or derived table name, a missing DE). Returns
+ * 'yes' when settled, else 'maybe' with `why`: 'shared' (another table has the field too)
+ * or 'unknown' (a table could not be checked).
+ */
+export function settleUnqualified(q, de, field, fieldsOf) {
+  const others = tablesInSql(q.queryText).filter((t) => norm(t.name) !== norm(de.name))
+  let unknown = false
+  for (const t of others) {
+    const names = fieldsOf(t)
+    if (!names) { unknown = true; continue }
+    if (names.some((n) => norm(n) === norm(field))) return { reads: 'maybe', why: 'shared', table: t.name }
+  }
+  return unknown ? { reads: 'maybe', why: 'unknown' } : { reads: 'yes', why: 'only' }
 }
 
 // ── AMPscript and SSJS ────────────────────────────────────
@@ -170,6 +191,25 @@ export function contentBlockRefs(text, block) {
     if (block.name && norm(last) === norm(block.name)) out.push('ContentBlockByName')
   }
   return [...new Set(out)]
+}
+
+/**
+ * Every content block `text` names, in one pass (Content > Clean-up report, API idea 18):
+ * the same rules as contentBlockRefs, for building an index over many assets at once.
+ * Keys and names are lower case; a name is the last part of a path.
+ * @returns {{ keys: string[], ids: string[], names: string[] }}
+ */
+export function allContentBlockRefs(text) {
+  const s = String(text || '')
+  const out = { keys: [], ids: [], names: [] }
+  let m
+  CB_KEY.lastIndex = 0
+  while ((m = CB_KEY.exec(s)) !== null) out.keys.push(norm(m[2]))
+  CB_ID.lastIndex = 0
+  while ((m = CB_ID.exec(s)) !== null) out.ids.push(String(m[1]))
+  CB_NAME.lastIndex = 0
+  while ((m = CB_NAME.exec(s)) !== null) out.names.push(norm(m[2].split(/[\\/]/).pop()))
+  return out
 }
 
 // ── Content Builder assets ────────────────────────────────
@@ -294,8 +334,8 @@ export function buildActivityIndex(automations) {
 /**
  * Edges between data extensions, by lower-case name: queries (each table read → its
  * target), filters (source → result), plus imports (a file → DE) and data extracts
- * (DE → a file) as ends. `edges` are { from, to, via: { kind, name, id } } where
- * from/to are names, or null for a file.
+ * (DE → a file) as ends. `edges` are { from, to, via: { kind, name, id }, ent? } where
+ * from/to are names, or null for a file; `ent` when a query reads `from` as ENT.<name>.
  */
 export function lineageEdges({ queries = [], filters = [], imports = [], extracts = [], deNameById = new Map(), deNameByKey = new Map() }) {
   const edges = []
@@ -303,7 +343,7 @@ export function lineageEdges({ queries = [], filters = [], imports = [], extract
     const to = q.targetName || deNameByKey.get(norm(q.targetKey)) || null
     if (!to) continue
     for (const t of tablesInSql(q.queryText)) {
-      edges.push({ from: t.name, to, via: { kind: 'query', name: q.name, id: q.queryDefinitionId } })
+      edges.push({ from: t.name, to, ent: t.ent, via: { kind: 'query', name: q.name, id: q.queryDefinitionId } })
     }
   }
   for (const f of filters) {

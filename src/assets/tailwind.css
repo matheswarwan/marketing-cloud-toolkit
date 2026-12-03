@@ -2,36 +2,38 @@
 @config "../../tailwind.config.cjs";
 
 @layer base {
+  /* Redesign (feedback #1031): grey neutrals, rounder corners. Primary is Salesforce
+     Lightning brand blue (#0176D3; #1B96FF in dark mode), user request 2026-11-06. */
   :root {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
+    --background: 220 23% 98%;
+    --foreground: 221 39% 11%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 221 39% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 221 39% 11%;
 
-    --primary: 207 100% 41%;
+    --primary: 207 99% 42%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 221 39% 11%;
 
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 215 14% 34%;
 
-    --accent: 210 40% 96%;
-    --accent-foreground: 222 47% 11%;
+    --accent: 220 14% 96%;
+    --accent-foreground: 221 39% 11%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 72% 42%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 207 100% 41%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 207 99% 42%;
 
-    --radius: 0.5rem;
+    --radius: 0.625rem;
   }
 
   .dark {
@@ -41,7 +43,7 @@
     --card-foreground: 210 40% 96%;
     --popover: 222 47% 11%;
     --popover-foreground: 210 40% 96%;
-    --primary: 207 90% 56%;
+    --primary: 208 100% 55%;
     --primary-foreground: 222 47% 11%;
     --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 96%;
@@ -53,15 +55,7 @@
     --destructive-foreground: 0 0% 100%;
     --border: 217 33% 25%;
     --input: 217 33% 25%;
-    --ring: 207 90% 56%;
-  }
-
-  /* Unused (no theme offers it). Since feedback #127 the default primary is
-     Salesforce blue rgb(0, 112, 210) too, so this matches the default. */
-  .theme-sfmc {
-    --primary: 207 97% 42%;
-    --primary-foreground: 0 0% 100%;
-    --ring: 207 97% 42%;
+    --ring: 208 100% 55%;
   }
 
   * {
@@ -76,6 +70,7 @@
 
   body {
     @apply bg-background text-foreground;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    /* Inter when installed; no web font is downloaded. */
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 }

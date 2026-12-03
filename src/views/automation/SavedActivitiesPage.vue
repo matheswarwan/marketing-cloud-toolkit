@@ -1,4 +1,6 @@
 <script setup>
+import { askConfirm } from '@/composables/useConfirm.js'
+import ReportErrorButton from '@/components/results/ReportErrorButton.vue'
 // SQL Query and Script activities saved in Automation Studio, with every version the
 // service worker captured (feedback #122; background/activityCapture.js). The list at
 // /saved-activities, one activity at /saved-activities/<record key>: its versions, the
@@ -10,6 +12,9 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Search, ArrowLeft, Clock, Copy, Play, RotateCcw, Trash2, AlertCircle, Check, Loader2, Settings as SettingsIcon, ExternalLink,
 } from 'lucide-vue-next'
+import { FileDown } from 'lucide-vue-next'
+import SelfRestoreDialog from '@/components/results/SelfRestoreDialog.vue'
+import { selfRestoreRequest } from '@/utils/selfRestore.js'
 import CodeView from '@/components/results/CodeView.vue'
 import DiffView from '@/components/results/DiffView.vue'
 import { useStoredSetting } from '@/composables/useStoredSetting.js'
@@ -19,10 +24,11 @@ import {
   ACTIVITY_SAVER_SETTING, activityKindLabel, isActivityKey, searchRecords, sideBySideDiff, activityUrl, restoreBody,
   isBadActivityKey, isSpaceOnlyChange,
 } from '@/utils/activityVersions.js'
+import { coreOrigin } from '@/utils/sfmcHosts.js'
 
 const route = useRoute()
 const router = useRouter()
-const { value: saverEnabled } = useStoredSetting(ACTIVITY_SAVER_SETTING, false, (v) => v === true)
+const { value: saverEnabled } = useStoredSetting(ACTIVITY_SAVER_SETTING, true, (v) => v !== false)
 
 const records = ref([])
 const loaded = ref(false)
@@ -105,12 +111,29 @@ async function restore() {
   }
 }
 
+// Restore by myself (feedback #1045): the PATCH Restore would send, to send yourself.
+// The body is the activity as SFMC has it now (read only) with this version's text;
+// when it cannot be read, only the text and name.
+const selfRestore = ref(null)
+const selfRestoreNote = ref('')
+async function openSelfRestore() {
+  const r = record.value
+  const v = selected.value
+  if (!r || !v) return
+  const stack = v.stack || r.stack
+  let current = null
+  selfRestoreNote.value = ''
+  try { if (stack) current = await sfmcFetch(activityUrl(r.kind, stack, r.activityId), 'GET') } catch { /* read failed: minimal body */ }
+  if (!current) selfRestoreNote.value = 'The activity could not be read from SFMC just now, so the body holds only this version\'s text and name. SFMC may need the other fields; open Restore by myself again once connected for the full body.'
+  selfRestore.value = selfRestoreRequest({ kind: r.kind, id: r.activityId, name: r.name, versionLabel: label(v), savedAt: v.savedAt, body: restoreBody(r.kind, current, v) })
+}
+
 async function deleteVersion(v) {
   const r = record.value
   if (!r) return
   const remaining = versions.value.filter((x) => x.versionId !== v.versionId)
   if (!remaining.length) {
-    if (!confirm('This is the last version. Delete this activity from Marketing Cloud Toolkit? (Nothing changes in Automation Studio.)')) return
+    if (!(await askConfirm({ title: 'Delete this activity from Marketing Cloud Toolkit?', message: 'This is the last version. Nothing changes in Automation Studio.', confirmLabel: 'Delete', danger: true }))) return
     await new Promise((res) => chrome.storage.local.remove(r.id, res))
     router.push('/saved-activities')
   } else {
@@ -120,7 +143,7 @@ async function deleteVersion(v) {
   await loadData()
 }
 
-const automationStudioUrl = (stack) => `https://mc.${stack}.exacttarget.com/cloud/#app/Automation%20Studio/AutomationStudioFuel3/`
+const automationStudioUrl = (stack) => `${coreOrigin(stack)}/cloud/#app/Automation%20Studio/AutomationStudioFuel3/`
 </script>
 
 <template>
@@ -227,6 +250,7 @@ const automationStudioUrl = (stack) => `https://mc.${stack}.exacttarget.com/clou
               <button v-if="record.kind === 'query'" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border hover:bg-accent" @click="openInRunQuery"><Play class="h-3 w-3" /> Open in Run Query</button>
               <button v-if="restoreState === 'idle' || restoreState === 'done'" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/40 text-primary hover:bg-primary/10"
                 @click="restoreState = 'confirm'"><RotateCcw class="h-3 w-3" /> Restore this version</button>
+              <button class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border hover:bg-accent" title="Get the request that puts this version back, to send yourself with your own API access" data-self-restore-open @click="openSelfRestore"><FileDown class="h-3 w-3" /> Restore by myself</button>
             </div>
 
             <div v-if="restoreState === 'confirm'" class="mx-4 mt-3 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-700 p-3 text-xs text-amber-900 dark:text-amber-200" role="alertdialog">
@@ -240,7 +264,7 @@ const automationStudioUrl = (stack) => `https://mc.${stack}.exacttarget.com/clou
             <div v-else-if="restoreState === 'done'" class="mx-4 mt-3 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400"><Check class="h-3 w-3" /> Restored in Automation Studio.</div>
             <div v-else-if="restoreState?.error" class="mx-4 mt-3 flex items-start gap-1.5 text-xs text-red-700 dark:text-red-400 rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 px-3 py-2" role="alert">
               <AlertCircle class="h-3.5 w-3.5 shrink-0 mt-px" />
-              <span class="flex-1 wrap-break-word">Could not restore: {{ restoreState.error }}
+              <span class="flex-1 wrap-break-word">Could not restore: {{ restoreState.error }}<ReportErrorButton :error="`Could not restore: ${restoreState.error}`" />
                 <a :href="automationStudioUrl(selected.stack || record.stack)" target="_blank" rel="noopener" class="underline inline-flex items-center gap-0.5 ml-1">Open Automation Studio <ExternalLink class="h-2.5 w-2.5" /></a>
               </span>
               <button class="underline" @click="restoreState = 'idle'">Close</button>
@@ -257,5 +281,6 @@ const automationStudioUrl = (stack) => `https://mc.${stack}.exacttarget.com/clou
         </div>
       </template>
     </template>
+    <SelfRestoreDialog :open="!!selfRestore" :request="selfRestore" :note="selfRestoreNote" @close="selfRestore = null" />
   </div>
 </template>

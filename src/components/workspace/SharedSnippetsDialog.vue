@@ -2,6 +2,8 @@
 // Shared snippets: SQL the team keeps in the Toolkit_Shared_Snippets data extension of
 // this business unit. Insert one at the cursor, share the selection (or the whole
 // query), and delete your own.
+import { askConfirm } from '@/composables/useConfirm.js'
+import ReportErrorButton from '@/components/results/ReportErrorButton.vue'
 import { computed, ref, watch } from 'vue'
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'radix-vue'
 import { Loader2, X, Plus, Trash2, RefreshCw } from 'lucide-vue-next'
@@ -86,7 +88,7 @@ async function share() {
 }
 
 async function remove(s) {
-  if (!confirm(`Delete the shared snippet "${s.name}" for everyone in this business unit?`)) return
+  if (!(await askConfirm({ title: `Delete the shared snippet "${s.name}"?`, message: 'It is deleted for everyone in this business unit.', confirmLabel: 'Delete', danger: true }))) return
   try {
     await deleteSnippet(props.stack, de.value, s)
     snippets.value = snippets.value.filter((x) => x.id !== s.id)
@@ -144,7 +146,7 @@ const shown = computed(() => {
             </div>
             <p class="text-muted-foreground">New snippets reach the data extension in the background; others see them after a reload.</p>
           </template>
-          <p v-if="error" class="text-red-600" role="alert">{{ error }}</p>
+          <p v-if="error" class="text-red-600" role="alert">{{ error }}<ReportErrorButton /></p>
         </div>
       </DialogContent>
     </DialogPortal>

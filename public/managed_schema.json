@@ -35,6 +35,21 @@
       "title": "Turn off Open in Diagramforce",
       "description": "Hides Open in Diagramforce, which sends a query's table and column names to diagramforce.com.",
       "type": "boolean"
+    },
+    "disableAiAssist": {
+      "title": "Turn off AI Assist",
+      "description": "Hides AI Assist in Run Query (Chrome's built-in model, on the computer; nothing is sent over the network).",
+      "type": "boolean"
+    },
+    "disableDnsLookup": {
+      "title": "Turn off DNS checks",
+      "description": "The Domains page never looks up SPF, DKIM, DMARC, name server, MX or CNAME records, so no domain name is ever sent to Cloudflare's public DNS resolver (cloudflare-dns.com).",
+      "type": "boolean"
+    },
+    "disableJourneyWrites": {
+      "title": "Turn off removing contacts from journeys",
+      "description": "Hides Remove contacts from this journey, the only feature that changes journey data in Marketing Cloud, so the extension never asks Journey Builder to remove contacts.",
+      "type": "boolean"
     }
   }
 }

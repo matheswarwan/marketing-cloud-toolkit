@@ -50,12 +50,15 @@ export function toDE(item, sourceType = null) {
  * What to send to SFMC's search, and how to check a name here. SFMC's search finds
  * nothing for text with spaces or dashes ("Master - Backup", feedback #22), so for
  * more than one word it gets the longest word and the whole text is matched here.
- * Brackets around the text ([Master - Backup]) are ignored.
+ * Brackets around the text ([Master - Backup]) are ignored. Text with an underscore is
+ * also matched here, since SFMC treats _ as a wildcard.
  */
 export function deSearchTerms(query) {
   const q = String(query || '').trim().replace(/^\[(.*)\]$/, '$1').trim()
   const words = q.split(/[^A-Za-z0-9_]+/).filter(Boolean)
-  if (!q || (words.length === 1 && words[0] === q)) return { term: q, filter: null }
+  // SFMC reads _ in `name=%text%` as a one-character wildcard ("Demo_" found "DemoDE",
+  // live test 2026-11-07), so text with _ is also matched here.
+  if (!q || (words.length === 1 && words[0] === q && !q.includes('_'))) return { term: q, filter: null }
   const term = [...words].sort((a, b) => b.length - a.length)[0] || ''
   const needle = q.toLowerCase()
   return { term, filter: (name) => String(name || '').toLowerCase().includes(needle) }
@@ -71,9 +74,10 @@ export function deSearchTerms(query) {
 // text); those use $search, which only matches from the start of a word.
 const nameSearchIgnored = new Set()
 
-export async function searchLocalDEs(stack, query, page = 1) {
+export async function searchLocalDEs(stack, query, page = 1, categoryId = 0) {
   const { term, filter } = deSearchTerms(query)
-  const base = `${CM(stack)}/data-internal/v1/customobjects/category/0?retrievalType=1&$page=${page}&$pagesize=${DE_PAGE_SIZE}&$orderBy=modifiedDate%20DESC`
+  // category/0 is every folder; a folder's ID lists that folder (feedback #1065).
+  const base = `${CM(stack)}/data-internal/v1/customobjects/category/${encodeURIComponent(categoryId || 0)}?retrievalType=1&$page=${page}&$pagesize=${DE_PAGE_SIZE}&$orderBy=modifiedDate%20DESC`
   const get = async (param) => {
     const data = await sfmcFetch(base + param, 'GET')
     if (!data || !Array.isArray(data.items)) throw new Error('Unexpected response from the data extension search.')
@@ -182,17 +186,22 @@ function fetchFolder(stack, id) {
   return folderCache.get(key)
 }
 
-/** "Data Extensions > Folder > Sub folder" for a category id. */
-export async function fetchDEFolderPath(stack, categoryId) {
-  if (categoryId == null || categoryId === '') return ''
-  const names = []
+/** A category's folders from the top one down: [{ id, name }, ...]. */
+export async function fetchDEFolderChain(stack, categoryId) {
+  if (categoryId == null || categoryId === '') return []
+  const chain = []
   let id = String(categoryId)
   for (let depth = 0; id && id !== '0' && depth < 30; depth++) {
     const folder = await fetchFolder(stack, id)
-    names.unshift(folder.name)
+    chain.unshift({ id, name: folder.name })
     id = folder.parentId != null ? String(folder.parentId) : ''
   }
-  return names.join(' > ')
+  return chain
+}
+
+/** "Data Extensions > Folder > Sub folder" for a category id. */
+export async function fetchDEFolderPath(stack, categoryId) {
+  return (await fetchDEFolderChain(stack, categoryId)).map((f) => f.name).join(' > ')
 }
 
 export function clearDECaches() {

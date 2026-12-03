@@ -1,42 +1,163 @@
 // Automation Studio calls (from SFMC Automation Viewer), through the service worker.
 import { sfmcFetch } from './sfmcApi.js'
+import { changesSince } from './localCache.js'
 import { activityEndpoint } from './activityTypes.js'
 import { RESULTS_PAGE_SIZE } from './paging.js'
+import { legacyPageParams, legacyRows } from './automationPaging.js'
 
 export const AUTOMATION_PAGE_SIZE = RESULTS_PAGE_SIZE
 const AS = (stack) => `https://mc.${stack}.marketingcloudapps.com/AutomationStudioFuel3/fuelapi`
 
-export async function searchAutomations(stack, query, skip = 0, top = AUTOMATION_PAGE_SIZE) {
+export async function searchAutomations(stack, query, skip = 0, top = AUTOMATION_PAGE_SIZE, categoryId = null) {
   const name = query.trim()
-  const where = name ? `&$where=${encodeURIComponent(`name like ${name}`)}` : ''
-  const data = await sfmcFetch(`${AS(stack)}/legacy/v1/beta/automations/automation/definition/?$top=${top}&$skip=${skip}&$sort=${encodeURIComponent('lastRunTime desc')}&view=gridView${where}`, 'GET')
-  const entries = data?.entry || []
-  return { entries, total: data?.totalResults ?? entries.length }
+  // One folder (feedback #1064): `categoryId eq <id>` in the same $where (not checked
+  // live); the page also drops rows from other folders.
+  const parts = [name ? `name like ${name}` : '', categoryId != null ? `categoryId eq ${Number(categoryId)}` : ''].filter(Boolean)
+  const where = parts.length ? `&$where=${encodeURIComponent(parts.join(' and '))}` : ''
+  // `skip` counts rows; the list wants a page number (feedback #1100, automationPaging.js).
+  return legacyRows(skip, top, async (page) => {
+    const data = await sfmcFetch(`${AS(stack)}/legacy/v1/beta/automations/automation/definition/?${page}&$sort=${encodeURIComponent('lastRunTime desc')}&view=gridView${where}`, 'GET')
+    const entries = data?.entry || []
+    return { entries, total: data?.totalResults ?? entries.length }
+  })
 }
 
 /**
- * The next page after the automations in `have`, without repeats. When the $skip page
- * brings nothing new (SFMC repeated the first page or returned none, feedback #28),
- * asks for everything from the start up to one page more and keeps the new ones.
+ * Automations in one folder (feedback #1064, #1071). SFMC's list ignored
+ * `$where=categoryId eq <id>` on a live account (278 automations for one folder) and
+ * its rows carry no folder field, so several forms are tried and the first that really
+ * narrows the list (fewer than the unfiltered total, or rows that name the folder) is
+ * remembered per stack. Returns { entries, total, form } or { unsupported: true }.
  */
-export async function loadMoreAutomations(stack, query, have) {
-  const known = new Set(have.map((a) => a.id))
-  const r = await searchAutomations(stack, query, have.length)
-  let entries = r.entries.filter((a) => !known.has(a.id))
-  if (!entries.length) {
-    const all = await searchAutomations(stack, query, 0, have.length + AUTOMATION_PAGE_SIZE)
-    entries = all.entries.filter((a) => !known.has(a.id))
+const FOLDER_FORMS = ['where', 'param', 'rest']
+const folderFormKey = (stack) => `toolkit_automationFolderForm_${stack}`
+const folderOf = (a) => a?.categoryId ?? a?.categoryID ?? a?.category?.id ?? a?.folderId ?? a?.folder?.id ?? null
+
+export async function searchAutomationsInFolder(stack, query, categoryId, skip = 0, top = AUTOMATION_PAGE_SIZE, fetch = sfmcFetch) {
+  const cat = Number(categoryId)
+  const name = query.trim()
+  const nameWhere = name ? `name like ${name}` : ''
+  const legacy = (where, extra = '', page = legacyPageParams(skip, top)) => `${AS(stack)}/legacy/v1/beta/automations/automation/definition/?${page}&$sort=${encodeURIComponent('lastRunTime desc')}&view=gridView${where ? `&$where=${encodeURIComponent(where)}` : ''}${extra}`
+  const forms = {
+    where: () => legacyRows(skip, top, async (page) => { const d = await fetch(legacy([nameWhere, `categoryId eq ${cat}`].filter(Boolean).join(' and '), '', page), 'GET'); return { entries: d?.entry || [], total: d?.totalResults ?? (d?.entry || []).length } }),
+    param: () => legacyRows(skip, top, async (page) => { const d = await fetch(legacy(nameWhere, `&categoryId=${cat}`, page), 'GET'); return { entries: d?.entry || [], total: d?.totalResults ?? (d?.entry || []).length } }),
+    rest: async () => {
+      const page = Math.floor(skip / top) + 1
+      const d = await fetch(`${AS(stack)}/automation/v1/automations?$page=${page}&$pagesize=${top}&$filter=${encodeURIComponent(`categoryId eq ${cat}`)}`, 'GET')
+      const items = (d?.items || d?.entry || []).filter((i) => !name || String(i.name || '').toLowerCase().includes(name.toLowerCase()))
+      return { entries: items.map((i) => ({ ...i, status: i.status ?? i.statusId })), total: d?.count ?? items.length }
+    },
   }
-  return { entries, total: r.total }
+  let remembered = null
+  try { remembered = localStorage.getItem(folderFormKey(stack)) } catch { /* no storage */ }
+  if (remembered && forms[remembered]) {
+    try {
+      const r = await forms[remembered]()
+      if (r.entries.length && r.entries.every((e) => folderOf(e) != null)) {
+        const mine = r.entries.filter((e) => Number(folderOf(e)) === cat)
+        if (mine.length < r.entries.length) return { entries: mine, total: mine.length, form: remembered, filteredHere: true }
+      }
+      return { ...r, form: remembered }
+    } catch { /* try them all again */ }
+  }
+  const all = await fetch(legacy(nameWhere, '', legacyPageParams(0, 1)), 'GET').catch(() => null)
+  const allTotal = all?.totalResults ?? null
+  for (const f of FOLDER_FORMS) {
+    let r
+    try { r = await forms[f]() } catch { continue }
+    const narrowed = allTotal != null && r.total < allTotal
+    // Rows that carry their folder can be filtered here even when SFMC did not.
+    const labelled = r.entries.length && r.entries.every((e) => folderOf(e) != null)
+    if (narrowed || labelled) {
+      try { localStorage.setItem(folderFormKey(stack), f) } catch { /* no storage */ }
+      if (!narrowed) {
+        const mine = r.entries.filter((e) => Number(folderOf(e)) === cat)
+        return { entries: mine, total: mine.length, form: f, filteredHere: true }
+      }
+      return { ...r, form: f }
+    }
+  }
+  return { entries: [], total: 0, unsupported: true }
+}
+
+/**
+ * Automations changed after `since` for one search (feedback #1069): the same list,
+ * sorted by modifiedDate newest first, read until an older one. Status and last run
+ * change without a new modifiedDate, so those stay as stored until Refresh.
+ */
+export function automationChanges(stack, query, categoryId, since, fetch = sfmcFetch) {
+  const name = query.trim()
+  const parts = [name ? `name like ${name}` : '', categoryId != null ? `categoryId eq ${Number(categoryId)}` : ''].filter(Boolean)
+  const where = parts.length ? `&$where=${encodeURIComponent(parts.join(' and '))}` : ''
+  return changesSince(since, async (page) => {
+    const data = await fetch(`${AS(stack)}/legacy/v1/beta/automations/automation/definition/?${legacyPageParams((page - 1) * AUTOMATION_PAGE_SIZE, AUTOMATION_PAGE_SIZE)}&$sort=${encodeURIComponent('modifiedDate desc')}&view=gridView${where}`, 'GET')
+    return data?.entry || []
+  })
+}
+
+/**
+ * The next page after the automations in `have`, without repeats. When that page brings
+ * nothing new (SFMC repeated the first page or returned none, feedback #28), asks for
+ * everything from the start up to one page more and keeps the new ones. The total comes
+ * from the answer that had rows: a page past the end says 0 (feedback #1100).
+ */
+export async function loadMoreAutomations(stack, query, have, categoryId = null) {
+  const known = new Set(have.map((a) => a.id))
+  const r = await searchAutomations(stack, query, have.length, AUTOMATION_PAGE_SIZE, categoryId)
+  let entries = r.entries.filter((a) => !known.has(a.id))
+  let total = r.entries.length ? r.total : 0
+  if (!entries.length) {
+    const all = await searchAutomations(stack, query, 0, have.length + AUTOMATION_PAGE_SIZE, categoryId)
+    entries = all.entries.filter((a) => !known.has(a.id))
+    if (all.entries.length) total = all.total
+  }
+  return { entries, total: Math.max(total, have.length + entries.length) }
 }
 
 /** The automation and its error notifications (null when those can't be read). */
 export async function fetchAutomation(stack, id) {
-  const [details, notifications] = await Promise.all([
+  const [details, notifications, legacy] = await Promise.all([
     sfmcFetch(`${AS(stack)}/automation/v1/automations/${encodeURIComponent(id)}`, 'GET'),
     sfmcFetch(`${AS(stack)}/legacy/v1/beta/automations/notifications/${encodeURIComponent(id)}/`, 'GET').catch(() => null),
+    fetchLegacyDefinition(stack, id),
   ])
-  return { details, notifications }
+  return { details: legacy ? { ...details, legacy } : details, notifications }
+}
+
+/**
+ * What Automation Studio's Summary tab reads (user, 2026-11-10): created by, last saved
+ * by, last paused by, folder path and the schedule as wall-clock time. Only by list ID;
+ * null for a REST GUID or when SFMC refuses. Its step list (`processes`) is dropped:
+ * the REST record's steps are used.
+ */
+export async function fetchLegacyDefinition(stack, id, fetch = sfmcFetch) {
+  if (!id || isAutomationGuid(id)) return null
+  try {
+    const d = await fetch(`${AS(stack)}/legacy/v1/beta/bulk/automations/automation/definition/${encodeURIComponent(id)}/`, 'GET')
+    if (!d || typeof d !== 'object') return null
+    const { processes, ...rest } = d
+    return rest
+  } catch { return null }
+}
+
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const isAutomationGuid = (id) => GUID_RE.test(String(id || ''))
+
+/**
+ * The list (legacy) ID of an automation known by its REST GUID, or null. Run history,
+ * notifications and health only take the list ID (feedback #1042). Found by name in the
+ * grid, then picked by key or GUID when several share the name.
+ */
+export async function legacyAutomationId(stack, details) {
+  const name = String(details?.name || '').trim()
+  if (!name) return null
+  const { entries } = await searchAutomations(stack, name, 0, 50)
+  const same = entries.filter((e) => String(e.name || '').toLowerCase() === name.toLowerCase())
+  const lc = (v) => String(v || '').toLowerCase()
+  const hit = same.find((e) => details.key && lc(e.key ?? e.customerKey) === lc(details.key))
+    || same.find((e) => Object.values(e).some((v) => lc(v) === lc(details.id)))
+    || (same.length === 1 ? same[0] : null)
+  return hit?.id && !isAutomationGuid(hit.id) ? String(hit.id) : null
 }
 
 /** Only the automation (no notifications): what the running bar polls (feedback #123). */

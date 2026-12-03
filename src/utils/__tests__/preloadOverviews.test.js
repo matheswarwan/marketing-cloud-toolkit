@@ -7,8 +7,8 @@ vi.mock('../overview.js', () => ({
   listAllJourneys: async () => { calls.journeys++; if (calls.failJourneys) throw new Error('boom'); return [{ id: 'j1' }] },
 }))
 
-const { preloadOverviews } = await import('../preloadOverviews.js')
-const { pageCacheKey, readPageCache, writePageCache, clearPageCache, pendingPageCache } = await import('../pageCache.js')
+const { preloadOverviews, preloadOverviewPage } = await import('../preloadOverviews.js')
+const { pageCacheKey, readPageCache, writePageCache, clearPageCache, pendingPageCache, setPendingPageCache } = await import('../pageCache.js')
 
 describe('preloadOverviews (feedback #78)', () => {
   beforeEach(() => { clearPageCache(); calls.automations = 0; calls.journeys = 0; calls.failJourneys = false })
@@ -34,7 +34,30 @@ describe('preloadOverviews (feedback #78)', () => {
     expect(pendingPageCache(pageCacheKey('journey-overview', 's13', 7))).toBeNull()
   })
 
+  it('waits for a read already in progress instead of skipping it (live test, 2026-11-08: Home showed "—" for journeys)', async () => {
+    let release
+    const key = pageCacheKey('journey-overview', 's13', 7)
+    setPendingPageCache(key, new Promise((r) => { release = r }).then(() => writePageCache(key, { list: [{ id: 'j9' }], sends: null })))
+    const done = preloadOverviews('s13')
+    await new Promise((r) => setTimeout(r, 0))
+    release()
+    expect(await done).toEqual(['automation-overview', 'journey-overview'])
+    expect(readPageCache(key).list).toEqual([{ id: 'j9' }])
+    expect(calls.journeys).toBe(0)
+  })
+
   it('does nothing without a stack', async () => {
     expect(await preloadOverviews(null)).toEqual([])
+  })
+
+  it('preloadOverviewPage reads one overview, keeps a fresh one and reads again with maxAgeMs 0 (feedback #1037)', async () => {
+    expect(await preloadOverviewPage('s13', 7, 'automation-overview')).toEqual({ list: [{ id: 'a1' }], cached: false })
+    expect(await preloadOverviewPage('s13', 7, 'automation-overview')).toEqual({ list: [{ id: 'a1' }], cached: true })
+    expect(calls.automations).toBe(1)
+    await preloadOverviewPage('s13', 7, 'automation-overview', { maxAgeMs: 0 })
+    expect(calls.automations).toBe(2)
+    calls.failJourneys = true
+    await expect(preloadOverviewPage('s13', 7, 'journey-overview')).rejects.toThrow('boom')
+    await expect(preloadOverviewPage('s13', 7, 'nope')).rejects.toThrow('Unknown overview')
   })
 })

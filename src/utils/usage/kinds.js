@@ -7,13 +7,20 @@
 //              code?: { text, lang }, activityObjectId?, automations?, pivot? }
 import { sfmcFetch } from '../sfmcApi.js'
 import { describeActivity, activityTypeLabel, activityEndpoint, UPDATE_TYPES } from '../activityTypes.js'
-import { formatDateTime } from '../format.js'
+import { formatDateTime, plural, statusWords } from '../format.js'
 import { runInBatches } from '../batchRunner.js'
 import { SOURCES, assetGroup } from './sources.js'
+import { mapInput, reachableLineage, viaKey, useOf, activityMapType } from './graph.js'
+import { eventAutomationId } from '../journeyApi.js'
+import { primaryVersion } from '../journeys.js'
 import {
   norm, matchQuery, matchField, tablesInSql, codeRefsToDE, mentionsName, contentBlockRefs, assetText, assetPlacesBlock,
-  findValues, findPathMentions, collectProfileRefs, lineageEdges, lineageTree, deRefsInCode,
+  findValues, findPathMentions, collectProfileRefs, lineageEdges, lineageTree, deRefsInCode, settleUnqualified,
 } from './match.js'
+import { resolveTableForBuilder } from '../builderImport.js'
+import { DATA_VIEWS } from '../dataViews.js'
+
+const DATA_VIEWS_UPPER = new Set([...DATA_VIEWS].map((n) => n.toUpperCase()))
 
 const AS = (stack) => `https://mc.${stack}.marketingcloudapps.com/AutomationStudioFuel3/fuelapi`
 const label = (id) => SOURCES[id]?.label || id
@@ -40,15 +47,42 @@ function activityItem(stack, typeId, details, extra = {}) {
   }
 }
 
-function journeyItem(j, reasons) {
+// The journeys source lists every version of each journey (live test, 2026-11-07: a
+// Draft version 3 hid the Published version 2). One item per journey, for the matching
+// versions: it opens the published (or otherwise live) one, else the newest, and lists
+// the others with their status.
+function journeyItem(j, reasons, others = [], extra = {}) {
   return {
     key: `j:${j.id}`,
     kind: 'Journey',
     title: j.name || j.key || j.id,
     badges: [{ text: j.status || '', tone: 'status' }],
-    lines: [...reasons, [j.version ? `Version ${j.version}` : '', modified(j.modifiedDate)].filter(Boolean).join(' · ')].filter(Boolean),
-    route: `/journeys/${encodeURIComponent(j.id)}`,
+    lines: [...reasons, [j.version ? `Version ${j.version}` : '', modified(j.modifiedDate)].filter(Boolean).join(' · '),
+      others.length ? `Also in ${others.map((o) => `version ${o.version}${o.status ? ` (${o.status})` : ''}`).join(', ')}` : ''].filter(Boolean),
+    route: `/journeys/${encodeURIComponent(j.id)}${j.version ? `?version=${encodeURIComponent(j.version)}` : ''}`,
+    journeyId: j.id,
+    version: j.version ?? null,
+    status: j.status || '',
+    ...extra,
   }
+}
+
+/**
+ * Items for matching journey versions: `matches` is [[journeyVersion, reasons, extra?]];
+ * `extra` (such as the entry event keys, for the map) goes onto the item.
+ */
+function journeyItems(matches) {
+  const byId = new Map()
+  for (const [j, reasons, extra] of matches) {
+    if (!byId.has(j.id)) byId.set(j.id, [])
+    byId.get(j.id).push({ j, reasons, extra })
+  }
+  return [...byId.values()].map((list) => {
+    const main = primaryVersion(list.map((m) => m.j))
+    const others = list.map((m) => m.j).filter((j) => j !== main).sort((a, b) => (Number(b.version) || 0) - (Number(a.version) || 0))
+    const m = list.find((x) => x.j === main)
+    return journeyItem(main, m.reasons, others, m.extra)
+  })
 }
 
 function assetItem(a, lines, badges = []) {
@@ -124,8 +158,7 @@ async function analyseDE(target, ctx) {
   if (de.dataView) {
     const edges = lineageEdges({ queries: queries?.items || [] })
     sections.unshift({ id: 'lineage', title: 'Lineage', tree: { up: null, down: lineageTree(edges, de.name, 'down') }, items: [] })
-    await attachAutomations(ctx, sections)
-    return { sections }
+    return withMap(ctx, de, sections, edges, { queries: queries?.items || [] })
   }
 
   const ids = [de.id, de.customerKey].filter(Boolean)
@@ -174,13 +207,13 @@ async function analyseDE(target, ctx) {
   const eventMatches = (events?.items || []).filter((e) => isDE(e.dataExtensionId, e.dataExtensionName, null))
   sections.push(section('events', 'Journey entry events', eventMatches.map((e) => ({
     key: `e:${e.id}`, kind: 'Entry event', title: e.name || e.eventDefinitionKey, badges: [{ text: 'Entry source', tone: 'read' }],
-    lines: [`Key ${e.eventDefinitionKey}`, Number(e.publishedInteractionCount) ? `${e.publishedInteractionCount} published journeys` : 'In no published journey'],
+    lines: [`Key ${e.eventDefinitionKey}`, Number(e.publishedInteractionCount) ? `In ${plural(e.publishedInteractionCount, 'published journey version')}` : 'In no published journey'],
     pivot: { kind: 'event', event: e },
   })), { source: events }))
 
   const journeys = await ctx.get('journeys')
   const eventKeys = new Set(eventMatches.map((e) => norm(e.eventDefinitionKey)))
-  const journeyItems = []
+  const journeyMatches = []
   for (const j of journeys?.items || []) {
     const reasons = []
     const trig = (j.triggers || []).find((t) => eventKeys.has(norm(t.metaData?.eventDefinitionKey || t.configurationArguments?.eventDefinitionKey)))
@@ -188,9 +221,10 @@ async function analyseDE(target, ctx) {
     if (findValues(j.activities, ids).length) reasons.push('Named in an activity (such as Update Contact)')
     const paths = findPathMentions({ activities: j.activities, goals: j.goals, exits: j.exits }, de.name)
     if (paths.length) reasons.push('In split, goal or exit criteria')
-    if (reasons.length) journeyItems.push(journeyItem(j, [reasons.join('; ')]))
+    const entryKeys = trig ? [trig.metaData?.eventDefinitionKey || trig.configurationArguments?.eventDefinitionKey] : []
+    if (reasons.length) journeyMatches.push([j, [reasons.join('; ')], { entryKeys }])
   }
-  sections.push(section('journeys', 'Journeys', journeyItems, { source: journeys, note: journeys?.errors ? `${journeys.errors} journeys could not be read.` : '' }))
+  sections.push(section('journeys', 'Journeys', journeyItems(journeyMatches), { source: journeys, note: journeys?.errors ? `${plural(journeys.errors, 'journey version')} could not be read.` : '' }))
 
   const assets = await ctx.get('assets')
   const byGroup = {}
@@ -213,24 +247,71 @@ async function analyseDE(target, ctx) {
   const maps = nameMaps(queries?.items || [], de)
   const edges = lineageEdges({ queries: queries?.items || [], filters: filters?.items || [], imports: imports?.items || [], extracts: extracts?.items || [], ...maps })
   sections.unshift({ id: 'lineage', title: 'Lineage', tree: { up: lineageTree(edges, de.name, 'up'), down: lineageTree(edges, de.name, 'down') }, items: [] })
+  return withMap(ctx, de, sections, edges, { queries: queries?.items || [], filters: filters?.items || [], imports: imports?.items || [], extracts: extracts?.items || [] })
+}
 
-  await attachAutomations(ctx, sections)
-  return { sections }
+// The map (graph.js): items for lineage activities further away than the sections
+// reach, so every box has a name, a link to SFMC and its automations.
+const VIA_SOURCE = {
+  query: ['queries', 300, 'queryDefinitionId'], filter: ['filters', 303, 'filterActivityId'],
+  import: ['imports', 43, 'importDefinitionId'], extract: ['extracts', 73, 'dataExtractDefinitionId'],
+}
+async function withMap(ctx, de, sections, edges, lists) {
+  const reach = reachableLineage(edges, de.name)
+  const known = new Set(sections.flatMap((s) => (s.items || []).map((i) => i.key)))
+  const extra = new Map()
+  for (const e of reach) {
+    const key = viaKey(e.via)
+    if (known.has(key) || extra.has(key)) continue
+    const [list, typeId, idField] = VIA_SOURCE[e.via.kind]
+    const details = (lists[list] || []).find((x) => String(x[idField]) === String(e.via.id))
+    if (details) extra.set(key, activityItem(ctx.stack, typeId, details))
+  }
+  await attachAutomations(ctx, [...sections, { items: [...extra.values()] }])
+  return { sections, map: mapInput({ de, edges: reach, sections, extraItems: [...extra.values()] }) }
 }
 
 // ── One field of a DE ─────────────────────────────────────
+// The field names of the other tables these queries read, by lower-case table name (null
+// when not found). At most MAX_FIELD_TABLES tables, 5 lookups at a time.
+const MAX_FIELD_TABLES = 40
+async function tableFields(ctx, queries, de) {
+  const tables = new Map()
+  for (const q of queries) for (const t of tablesInSql(q.queryText)) if (norm(t.name) !== norm(de.name) && !tables.has(norm(t.name))) tables.set(norm(t.name), t)
+  const out = new Map()
+  const list = [...tables.values()].slice(0, MAX_FIELD_TABLES)
+  await runInBatches(list, 5, async (t) => {
+    const r = await resolveTableForBuilder(ctx.stack, { name: t.name, ent: t.ent, dataView: /^_/.test(t.name) && DATA_VIEWS_UPPER.has(t.name.toUpperCase()) }).catch(() => null)
+    // No fields read (lookup failed or refused) counts as not checked: every DE has at least one.
+    const names = (r?.fields || []).map((f) => f.name).filter(Boolean)
+    out.set(norm(t.name), names.length ? names : null)
+  }, { shouldStop: ctx.stop })
+  return out
+}
 async function analyseField(target, ctx) {
   const { de, field } = target
   const sections = []
   const queries = await ctx.get('queries')
   const items = []
+  const found = []
   for (const q of queries?.items || []) {
     const m = matchField(q, de, field)
-    if (!m) continue
+    if (m) found.push({ q, m })
+  }
+  // Unqualified in a query with several tables (feedback #1106): read the other tables'
+  // fields; when none of them has this field, the query reads it from this DE.
+  const maybes = found.filter((x) => x.m.reads === 'maybe')
+  if (maybes.length) {
+    const fields = await tableFields(ctx, maybes.map((x) => x.q), de)
+    for (const x of maybes) Object.assign(x.m, settleUnqualified(x.q, de, field, (t) => fields.get(norm(t.name)) || null))
+  }
+  for (const { q, m } of found) {
     items.push(activityItem(ctx.stack, 300, q, {
       badges: [
         ...(m.writes ? [{ text: 'Writes', tone: 'write' }] : []),
-        ...(m.reads === 'yes' ? [{ text: 'Reads', tone: 'read' }] : m.reads === 'maybe' ? [{ text: 'Maybe reads (unqualified)', tone: 'maybe' }] : m.reads === 'all' ? [{ text: 'Reads (SELECT *)', tone: 'read' }] : []),
+        ...(m.reads === 'yes' ? [{ text: m.why === 'only' ? 'Reads (unqualified; no other table has this field)' : 'Reads', tone: 'read' }]
+          : m.reads === 'maybe' ? [{ text: m.why === 'shared' ? `Maybe reads (unqualified; ${m.table} has this field too)` : 'Maybe reads (unqualified)', tone: 'maybe' }]
+          : m.reads === 'all' ? [{ text: 'Reads (SELECT *)', tone: 'read' }] : []),
       ],
       lines: [q.targetName && !m.writes ? `Target: ${q.targetName}` : '', modified(q.modifiedDate)].filter(Boolean),
       code: { text: q.queryText || '', lang: 'sql' },
@@ -240,8 +321,8 @@ async function analyseField(target, ctx) {
 
   if (!de.dataView) {
     const journeys = await ctx.get('journeys')
-    const jItems = (journeys?.items || []).filter((j) => findPathMentions({ activities: j.activities, goals: j.goals, exits: j.exits }, de.name, field).length)
-      .map((j) => journeyItem(j, ['In split, goal or exit criteria']))
+    const jItems = journeyItems((journeys?.items || []).filter((j) => findPathMentions({ activities: j.activities, goals: j.goals, exits: j.exits }, de.name, field).length)
+      .map((j) => [j, ['In split, goal or exit criteria']]))
     sections.push(section('journeys', 'Journeys', jItems, { source: journeys }))
 
     const assets = await ctx.get('assets')
@@ -254,7 +335,14 @@ async function analyseField(target, ctx) {
     sections.push(section('content', 'Emails, templates, content blocks and CloudPages', aItems, { source: assets, note: 'Lookup and similar calls on this data extension that name the field.' }))
   }
   await attachAutomations(ctx, sections)
-  return { sections }
+  const uses = []
+  for (const i of items) {
+    const writes = i.badges.some((b) => b.tone === 'write')
+    uses.push(useOf(i, 'query', writes ? 'in' : 'out', writes ? 'writes' : 'reads'))
+  }
+  for (const x of sections.filter((y) => y.id !== 'queries')) for (const i of x.items) uses.push(useOf(i, x.id === 'journeys' ? 'journey' : 'content', 'out', 'uses'))
+  const focus = { id: `focus:field:${norm(de.name)}.${norm(field)}`, type: 'field', label: field, sub: `Field of ${de.name} · checked` }
+  return { sections, map: mapInput({ focus, sections, uses }) }
 }
 
 // ── One automation activity ───────────────────────────────
@@ -266,8 +354,10 @@ async function analyseActivity(target, ctx) {
     return {
       key: `au:${e.automationId}:${e.step}`, kind: 'Automation', title: a.name || e.automationId,
       badges: [{ text: a.status || '', tone: 'status' }],
-      lines: [`Step ${e.step}${e.stepName ? ` (${e.stepName})` : ''}`, a.lastRunTime ? `Last run ${formatDateTime(a.lastRunTime)}` : ''].filter(Boolean),
+      lines: [`Step ${e.step}${e.stepName ? ` (${e.stepName})` : ''}${e.activityName ? `: ${e.activityName}` : ''}`, a.lastRunTime ? `Last run ${formatDateTime(a.lastRunTime)}` : ''].filter(Boolean),
       route: `/automations/${encodeURIComponent(e.automationId)}`,
+      automationId: e.automationId,
+      step: e.step,
     }
   })
   const sections = [section('automations', 'Automations', items, { source: autos, empty: 'Not in any automation.' })]
@@ -277,7 +367,14 @@ async function analyseActivity(target, ctx) {
     const writes = q.targetName ? [{ key: `w:${q.targetName}`, kind: 'Data extension', title: q.targetName, badges: [{ text: `Writes${q.targetUpdateTypeName ? `: ${q.targetUpdateTypeName}` : ''}`, tone: 'write' }], lines: [], pivot: { kind: 'de', de: { name: q.targetName, customerKey: q.targetKey, id: q.targetId } } }] : []
     sections.push(section('tables', 'Data extensions', [...writes, ...reads]))
   }
-  return { sections }
+  const uses = []
+  for (const i of items) uses.push(useOf(i, 'automation', 'in', 'runs', { label: `step ${i.step}` }))
+  for (const i of sections.find((x) => x.id === 'tables')?.items || []) {
+    const writes = i.key.startsWith('w:')
+    uses.push(useOf(i, 'de', writes ? 'out' : 'in', writes ? 'writes' : 'reads', { ent: /ENT/.test(i.badges?.[0]?.text || '') }))
+  }
+  const focus = { id: `focus:activity:${target.activityObjectId}`, type: activityMapType(target.typeId), label: target.name || 'Activity', sub: 'Activity · checked' }
+  return { sections, map: mapInput({ focus, sections, uses }) }
 }
 
 // ── One automation: what it touches ───────────────────────
@@ -371,7 +468,12 @@ async function analyseAutomation(target, ctx) {
     })), { source: events }))
   }
   sections.push(section('other', 'Other steps', other.map((o, i) => ({ key: `o${i}`, kind: 'Activity', title: o.text, badges: [], lines: [`Step ${o.step}`] })), { empty: 'None.' }))
-  return { sections, title: auto?.name }
+  for (const x of sections) for (const i of x.items) i.mapNote = /^Steps? [\d, ]+/.exec(i.lines?.[0] || '')?.[0]?.trim() || ''
+  const focus = { id: `focus:automation:${target.id}`, type: 'automation', label: auto?.name || target.name || 'Automation', sub: ['Automation', statusWords(auto?.status)].filter(Boolean).join(' · ') + ' · checked' }
+  const uses = usesBySection(sections, {
+    writes: ['de', 'out', 'writes'], reads: ['de', 'in', 'reads'], files: ['file', 'out', 'file'], emails: ['send', 'out', 'sends'], events: ['journey-event', 'out', 'entry'], other: ['step', 'out', 'runs'],
+  })
+  return { sections, title: auto?.name, map: mapInput({ focus, sections, uses }) }
 }
 
 // ── Journey entry event ───────────────────────────────────
@@ -381,15 +483,22 @@ async function analyseEvent(target, ctx) {
   sections.push(section('source', 'Entry source', e.dataExtensionName ? [{
     key: 'de', kind: 'Data extension', title: e.dataExtensionName, badges: [{ text: 'Entry source', tone: 'read' }], lines: [], pivot: { kind: 'de', de: { id: e.dataExtensionId, name: e.dataExtensionName } },
   }] : [], { empty: 'No data extension (an API or Salesforce event, for example).' }))
-  if (e.automationId) {
-    sections.push(section('automation', 'Automation that fires it', [{ key: 'au', kind: 'Automation', title: e.automationId, badges: [], lines: [], route: `/automations/${encodeURIComponent(e.automationId)}` }]))
+  const automationId = eventAutomationId(e)
+  if (automationId) {
+    // Its name (live test, 2026-11-07: the ID was shown); the ID when it can't be read.
+    const auto = await sfmcFetch(`${AS(ctx.stack)}/automation/v1/automations/${encodeURIComponent(automationId)}`, 'GET').catch(() => null)
+    sections.push(section('automation', 'Automation that fires it', [{
+      key: 'au', kind: 'Automation', title: auto?.name || `Automation ${automationId}`, badges: auto?.status ? [{ text: auto.status, tone: 'status' }] : [], automationId,
+      lines: auto?.name ? [`ID ${automationId}`] : ['Its name could not be read.'], route: `/automations/${encodeURIComponent(automationId)}`,
+    }]))
   }
   const journeys = await ctx.get('journeys')
   const items = (journeys?.items || []).filter((j) => (j.triggers || []).some((t) =>
     norm(t.metaData?.eventDefinitionKey || t.configurationArguments?.eventDefinitionKey) === norm(e.eventDefinitionKey) ||
-    findValues(t, [e.id, e.eventDefinitionKey]).length)).map((j) => journeyItem(j, []))
-  sections.push(section('journeys', 'Journeys', items, { source: journeys }))
-  return { sections }
+    findValues(t, [e.id, e.eventDefinitionKey]).length)).map((j) => [j, []])
+  sections.push(section('journeys', 'Journeys', journeyItems(items), { source: journeys }))
+  const focus = { id: `focus:event:${e.id}`, type: 'event', label: e.name || e.eventDefinitionKey, sub: 'Entry event · checked' }
+  return { sections, map: mapInput({ focus, sections, uses: usesBySection(sections, { source: ['de', 'in', 'entry'], automation: ['automation', 'in', 'runs'], journeys: ['journey', 'out', 'entry'] }) }) }
 }
 
 // ── Email ─────────────────────────────────────────────────
@@ -402,15 +511,20 @@ async function analyseEmail(target, ctx) {
   const items = []
   for (const j of journeys?.items || []) {
     const hits = (j.activities || []).filter((x) => findValues(x.configurationArguments || x, ids, /email/i).length)
-    if (hits.length) items.push(journeyItem(j, [`In ${hits.map((x) => x.name || 'an email activity').join(', ')}`]))
+    if (hits.length) items.push([j, [`In ${hits.map((x) => x.name || 'an email activity').join(', ')}`]])
   }
-  sections.push(section('journeys', 'Journeys', items, { source: journeys }))
+  sections.push(section('journeys', 'Journeys', journeyItems(items), { source: journeys }))
   const sends = await ctx.get('emailsends')
   const sendItems = (sends?.items || []).filter((s) => findValues(s.definition, ids, /email/i).length)
     .map((s) => ({ key: `42:${s.activityObjectId}`, kind: 'Send Email activity', title: s.name || 'Send Email', badges: [], lines: [], activityObjectId: s.activityObjectId }))
   sections.push(section('sends', 'Send Email activities', sendItems, { source: sends }))
   await attachAutomations(ctx, sections)
-  return { sections, note: legacy == null ? 'This email has no legacy email ID, so journeys may not be matched.' : '' }
+  const focus = { id: `focus:asset:${a.id}`, type: 'content', label: a.name || 'Email', sub: 'Email · checked' }
+  return {
+    sections,
+    note: legacy == null ? 'This email has no legacy email ID, so journeys may not be matched.' : '',
+    map: mapInput({ focus, sections, uses: usesBySection(sections, { journeys: ['journey', 'out', 'sends'], sends: ['send', 'out', 'sends'] }) }),
+  }
 }
 
 // ── Content block ─────────────────────────────────────────
@@ -428,7 +542,9 @@ async function analyseBlock(target, ctx) {
   const sections = Object.keys(GROUP_TITLES).filter((g) => byGroup[g]).map((g) => section(g, GROUP_TITLES[g], byGroup[g]))
   if (!sections.length) sections.push(section('content', 'Emails, templates, content blocks and CloudPages', [], { source: assets }))
   if (sections[0] && assets?.capped) sections[0].note = 'Only the newest 5,000 items were checked.'
-  return { sections }
+  const focus = { id: `focus:asset:${b.id}`, type: 'content', label: b.name || 'Content block', sub: 'Content block · checked' }
+  const rules = Object.fromEntries([...Object.keys(GROUP_TITLES), 'content'].map((g) => [g, ['content', 'out', 'uses']]))
+  return { sections, map: mapInput({ focus, sections, uses: usesBySection(sections, rules) }) }
 }
 
 // ── File location ─────────────────────────────────────────
@@ -444,7 +560,8 @@ async function analyseLocation(target, ctx) {
       .map((f) => activityItem(ctx.stack, 53, f, { badges: [{ text: f.isUpload ? 'Upload' : 'Download', tone: 'info' }], lines: [f.fileSpec ? `File: ${f.fileSpec}` : ''].filter(Boolean) })), { source: transfers }),
   ]
   await attachAutomations(ctx, sections)
-  return { sections }
+  const focus = { id: `focus:location:${loc.id}`, type: 'location', label: loc.name || loc.id, sub: 'File location · checked' }
+  return { sections, map: mapInput({ focus, sections, uses: usesBySection(sections, { imports: ['import', 'out', 'file'], transfers: ['transfer', 'out', 'file'] }) }) }
 }
 
 // ── Profiles and send classifications ─────────────────────
@@ -465,7 +582,15 @@ async function analyseProfiles(target, ctx) {
     groups.set(norm(ref.id), g)
   }
   const journeys = await ctx.get('journeys')
-  for (const j of journeys?.items || []) for (const ref of collectProfileRefs(j.activities, keyRe)) put(ref, journeyItem(j, []))
+  const journeyRefs = new Map() // profile id → { ref, matches }
+  for (const j of journeys?.items || []) {
+    for (const ref of collectProfileRefs(j.activities, keyRe)) {
+      const e = journeyRefs.get(norm(ref.id)) || { ref, matches: [] }
+      if (!e.matches.some(([x]) => x === j)) e.matches.push([j, []])
+      journeyRefs.set(norm(ref.id), e)
+    }
+  }
+  for (const { ref, matches } of journeyRefs.values()) for (const item of journeyItems(matches)) put(ref, item)
   const sends = await ctx.get('emailsends')
   const sendItems = []
   for (const s of sends?.items || []) {
@@ -478,7 +603,27 @@ async function analyseProfiles(target, ctx) {
     .map((g) => section(`p:${g.id}`, g.name ? `${g.name} (${g.id})` : g.id, g.items))
   if (!sections.length) sections.push(section('none', PROFILE_LABELS[target.profileType], [], { empty: 'None found in journeys or Send Email activities.' }))
   await attachAutomations(ctx, sections)
-  return { sections, note: 'Profiles are listed by the ID that journeys and Send Email activities store; SFMC gives no name for most of them here.' }
+  const real = sections.filter((x) => x.id.startsWith('p:'))
+  const hubs = real.map((x) => ({ id: x.id, type: 'profile', label: x.title, sub: PROFILE_LABELS[target.profileType].replace(/s$/, '') }))
+  const uses = real.flatMap((x) => x.items.map((i) => useOf(i, i.key.startsWith('j:') ? 'journey' : 'send', 'out', 'uses', { hub: x.id, label: '' })))
+  const focus = { id: `focus:profiles:${target.profileType}`, type: 'profile', label: PROFILE_LABELS[target.profileType], sub: 'Checked' }
+  return { sections, note: 'Profiles are listed by the ID that journeys and Send Email activities store; SFMC gives no name for most of them here.', map: mapInput({ focus, sections, uses, hubs }) }
+}
+
+// ── Map helpers ───────────────────────────────────────────
+/**
+ * Uses for the map, one per item, by section: rules is { sectionId: [type, dir, rel] }.
+ * The type 'journey-event' is an entry event (type event).
+ */
+function usesBySection(sections, rules) {
+  const uses = []
+  for (const x of sections) {
+    const r = rules[x.id]
+    if (!r) continue
+    const [type, dir, rel] = r
+    for (const i of x.items || []) uses.push(useOf(i, type === 'journey-event' ? 'event' : type, dir, rel))
+  }
+  return uses
 }
 
 // ── Registry ──────────────────────────────────────────────

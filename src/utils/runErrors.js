@@ -55,6 +55,11 @@ const RULES = [
     fix: 'Give the column a value for every row (ISNULL(x, \'\') or COALESCE), filter out rows where it is NULL, or make the field nullable.',
   },
   {
+    test: /n?text data type cannot be selected as distinct|n?text,? (and image )?data types? cannot be compared or sorted|data types n?text and \w+ are incompatible/i,
+    cause: 'A column stored as ntext (for example _Job.DynamicEmailSubject) is used where values have to be compared: SELECT DISTINCT, UNION, GROUP BY, ORDER BY or =. SQL Server cannot compare ntext.',
+    fix: 'Use CAST(column AS NVARCHAR(4000)) in those places, e.g. SELECT DISTINCT CAST(DynamicEmailSubject AS NVARCHAR(4000)) AS DynamicEmailSubject. For a filter, LIKE also works on ntext.',
+  },
+  {
     test: /ambiguous column name/i,
     cause: 'A column without a table alias exists in more than one joined table.',
     fix: 'Write it as alias.[Column] (for example s.[SubscriberKey]).',
@@ -86,8 +91,8 @@ const RULES = [
   },
   {
     test: /the order by clause is invalid in views, inline functions, derived tables, subqueries/i,
-    cause: 'ORDER BY without TOP. SFMC wraps the query, so ORDER BY alone is refused, at the top level too.',
-    fix: 'Remove ORDER BY (a data extension keeps no row order anyway), or add TOP n when you want only the first n rows.',
+    cause: 'ORDER BY without TOP or OFFSET. SFMC wraps the query, so ORDER BY alone is refused, at the top level too.',
+    fix: 'Add OFFSET 0 ROWS after the ORDER BY (Run Query does this for you), remove ORDER BY (a data extension keeps no row order anyway), or add TOP n when you want only the first n rows.',
   },
   {
     test: /incorrect syntax near (the keyword )?'?(limit|offset)'?/i,
@@ -98,6 +103,11 @@ const RULES = [
     test: /column '([^']+)' is invalid in the select list because it is not contained in either an aggregate function or the group by clause/i,
     cause: 'A column in SELECT is neither grouped nor inside COUNT/SUM/MAX/MIN.',
     fix: 'Add it to GROUP BY, or wrap it in MAX(...) / MIN(...).',
+  },
+  {
+    test: /old style join|ANSI JOINs?\)? syntax is not allowed/i,
+    cause: 'The query joins tables the old way: tables separated by commas in FROM (FROM a, b WHERE a.id = b.id), or the *= / =* outer join operators. SFMC only accepts JOIN ... ON.',
+    fix: 'Write FROM a INNER JOIN b ON a.id = b.id (LEFT JOIN for *=, RIGHT JOIN for =*) and take the join condition out of WHERE. The red QS046 / QS066 marks in the editor show where.',
   },
   {
     test: /no column name was specified for column/i,
@@ -138,12 +148,39 @@ function scanSql(sql) {
  * { cause, fix, sqlHints } for an error message (and the SQL that ran), or null when
  * there is nothing useful to add.
  */
+// Contact Builder attribute sets and Email Studio lists people take for tables (#1105).
+// Query Studio only reads data extensions and data views, so these names never resolve.
+const ATTRIBUTE_SETS = new Set(['contact', 'contacts', 'email', 'emails', 'email addresses', 'email address',
+  'email demographics', 'contact point email', 'subscriber', 'subscribers', 'all subscribers',
+  'mobileconnect demographics', 'mobile connect demographics', 'mobilepush demographics', 'push demographics',
+  'mobile subscriptions', 'sms subscriptions', 'channel address', 'person', 'individual'])
+
+/** Unknown table names in the error that are attribute set names, as written. */
+export function attributeSetNames(message) {
+  const out = []
+  const re = /\[([^\]]+)\] is not a known data extension|invalid object name '([^']+)'/gi
+  let m
+  while ((m = re.exec(String(message || '')))) {
+    const name = (m[1] || m[2] || '').replace(/^ENT\./i, '').replace(/^\[|\]$/g, '')
+    if (ATTRIBUTE_SETS.has(name.trim().toLowerCase()) && !out.includes(name)) out.push(name)
+  }
+  return out
+}
+
+function setsCause(names) {
+  const list = names.map((n) => `[${n}]`).join(' and ')
+  return `${list} ${names.length > 1 ? 'are Contact Builder attribute set names' : 'is a Contact Builder attribute set name'}, not a table. Query Studio and query activities read only data extensions and data views; attribute sets like Contact, Email Addresses and Email Demographics are not queryable.`
+}
+const SETS_FIX = 'For email addresses and subscriber status use the data view _Subscribers (ENT._Subscribers from a child BU), joined to your data on SubscriberKey. For your own attributes, query the data extension behind the attribute set (Data > Data model shows which one, and Query this set writes the SQL).'
+
 export function explainRunError(message, sql = '') {
   const text = String(message || '')
   if (!text || /SESSION_EXPIRED|Cannot find table 0/i.test(text)) return null
   const rule = RULES.find((r) => r.test.test(text))
   const vague = !rule && /system error|unknown error|an error (has )?occurred|failed|error/i.test(text)
   const sqlHints = rule || vague ? scanSql(sql) : []
+  const sets = rule && attributeSetNames(text)
+  if (sets && sets.length) return { cause: setsCause(sets), fix: SETS_FIX, sqlHints }
   if (rule) return { cause: rule.cause, fix: rule.fix, sqlHints }
   if (vague && sqlHints.length) {
     return { cause: 'SFMC gave no reason. These parts of the SQL often fail a run:', fix: '', sqlHints }

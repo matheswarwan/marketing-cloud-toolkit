@@ -4,25 +4,43 @@
 //
 // Not yet checked against a live org: the list filter (`nameOrDescription`), the
 // detail call's `extras=all`, and the Journey Builder deep link format.
+import { journeyOverviewRows } from './journeySummary.js'
 import { sfmcFetch } from './sfmcApi.js'
+import { changesSince } from './localCache.js'
 import { formatValue } from './activityTypes.js'
 import { formatDateTime } from './format.js'
 import { RESULTS_PAGE_SIZE } from './paging.js'
+import { coreOrigin } from './sfmcHosts.js'
 
 export const JOURNEY_PAGE_SIZE = RESULTS_PAGE_SIZE
 const JB = (stack) => `https://jbinteractions.${stack}.marketingcloudapps.com/fuelapi/interaction/v1`
 
 export const JOURNEY_STATUSES = ['Draft', 'Published', 'ScheduledToPublish', 'Paused', 'Stopped', 'Unpublished', 'Deleted']
 
-export async function searchJourneys(stack, { query = '', status = '', page = 1 } = {}) {
+// `allVersions`: every version of each journey, not only the newest (which may be a
+// Draft while an older version is Published; live test, 2026-11-07).
+export async function searchJourneys(stack, { query = '', status = '', page = 1, categoryId = null, allVersions = false } = {}) {
   const params = new URLSearchParams({
-    $page: String(page), $pageSize: String(JOURNEY_PAGE_SIZE), $orderBy: 'ModifiedDate DESC', mostRecentVersionOnly: 'true',
+    $page: String(page), $pageSize: String(JOURNEY_PAGE_SIZE), $orderBy: 'ModifiedDate DESC', mostRecentVersionOnly: allVersions ? 'false' : 'true',
   })
   if (query.trim()) params.set('nameOrDescription', query.trim())
   if (status) params.set('status', status)
+  // One folder (feedback #1064): the list's categoryId parameter (not checked live); the
+  // page also drops journeys from other folders.
+  if (categoryId != null) params.set('categoryId', String(categoryId))
   const data = await sfmcFetch(`${JB(stack)}/interactions?${params}`, 'GET')
   const items = data?.items || []
   return { items, total: data?.count ?? items.length }
+}
+
+export { LIVE_VERSION, primaryVersion, groupJourneyVersions } from './journeyVersions.js'
+
+/**
+ * Journeys changed after `since` for one search (feedback #1069): the list is sorted
+ * newest change first, so pages are read until one holds an older journey.
+ */
+export function journeyChanges(stack, opts, since) {
+  return changesSince(since, async (page) => (await searchJourneys(stack, { ...opts, page })).items)
 }
 
 /**
@@ -40,54 +58,202 @@ export async function fetchJourney(stack, id, version) {
   }
 }
 
+/**
+ * Contacts per activity per day, as Journey Builder's canvas shows them (user, 2026-11-10):
+ * interaction/v1/goalstatistics/<id>?versionNumber=<n>. Null when SFMC refuses.
+ */
+export async function fetchJourneyStats(stack, id, version, fetch = sfmcFetch) {
+  try { return await fetch(`${JB(stack)}/goalstatistics/${encodeURIComponent(id)}${version != null ? `?versionNumber=${encodeURIComponent(version)}` : ''}`, 'GET') } catch { return null }
+}
+
+/** The entry event (name, data extension, key), as on Journey Builder's entry card. Null when unknown. */
+export async function fetchJourneyEvent(stack, journey, fetch = sfmcFetch) {
+  const id = journey?.triggers?.[0]?.metaData?.eventDefinitionId
+  if (!id) return null
+  try {
+    const e = await fetch(`${JB(stack)}/eventDefinitions/${encodeURIComponent(id)}`, 'GET')
+    return e ? { name: e.name, dataExtensionName: e.dataExtensionName, eventDefinitionKey: e.eventDefinitionKey, type: e.type } : null
+  } catch { return null }
+}
+
+/**
+ * Who created, saved, published, stopped or deleted each version (user, 2026-11-10):
+ * interaction/v1/interactions/<id>/audit/all, newest first. Items: { action, user: { name },
+ * timeStamp, versionNumber }.
+ */
+export async function fetchJourneyAudit(stack, id, fetch = sfmcFetch) {
+  const items = []
+  for (let page = 1; page <= 10; page++) {
+    const d = await fetch(`${JB(stack)}/interactions/${encodeURIComponent(id)}/audit/all?$page=${page}&$pageSize=50`, 'GET')
+    const list = d?.items || []
+    items.push(...list)
+    if (list.length < 50 || items.length >= Number(d?.count || 0)) break
+  }
+  return items.sort((a, b) => String(b.timeStamp || '').localeCompare(String(a.timeStamp || '')))
+}
+
+// ── Send classification, sender and delivery profile names ──
+// An email step stores only their IDs. Journey Builder's email activity reads the
+// names from messaging-internal (sendClassifications/{id}, senderProfiles); the same
+// paths answer on the Journey Builder host the Toolkit already uses (live test, 2026-11-07).
+const MSG = (stack) => `https://jbinteractions.${stack}.marketingcloudapps.com/fuelapi/messaging-internal/v1`
+const PROFILE_LISTS = { sendClassifications: 'sendClassifications', senderProfiles: 'senderProfiles', deliveryProfiles: 'deliveryProfiles' }
+const lc = (v) => String(v ?? '').toLowerCase()
+
+async function readAll(fetch, url) {
+  const items = []
+  for (let page = 1; page <= 10; page++) {
+    const data = await fetch(`${url}?$page=${page}&$pagesize=100`, 'GET')
+    const list = data?.items || []
+    items.push(...list)
+    if (list.length < 100 || items.length >= Number(data?.count || 0)) break
+  }
+  return items
+}
+
+/**
+ * Names of the send classifications, sender profiles and delivery profiles, as
+ * { sendClassifications, senderProfiles, deliveryProfiles }: Maps of lower-case ID to
+ * the item. A list that can't be read is an empty Map (the step then shows the ID);
+ * when none can be read it throws.
+ */
+export async function fetchSendNames(stack, fetch = sfmcFetch) {
+  const keys = Object.keys(PROFILE_LISTS)
+  const lists = await Promise.allSettled(keys.map((k) => readAll(fetch, `${MSG(stack)}/${PROFILE_LISTS[k]}`)))
+  // None readable (no session, say): an error, so sendNames() tries again next time.
+  if (lists.every((r) => r.status === 'rejected')) throw lists[0].reason
+  return Object.fromEntries(keys.map((k, i) => [k, new Map((lists[i].status === 'fulfilled' ? lists[i].value : []).map((x) => [lc(x.id), x]))]))
+}
+
+const sendNameCache = new Map() // stack → Promise, for the life of the page
+export function sendNames(stack, fetch = sfmcFetch) {
+  if (!sendNameCache.has(stack)) {
+    const p = fetchSendNames(stack, fetch)
+    p.catch(() => sendNameCache.delete(stack))
+    sendNameCache.set(stack, p)
+  }
+  return sendNameCache.get(stack)
+}
+
+/** True when a journey has an email step (the only steps that need the names). */
+export const hasEmailStep = (journey) => (journey?.activities || []).some((a) => /^EMAIL(V2)?$/i.test(a?.type || ''))
+
 export function journeyBuilderUrl(stack, journey) {
-  return `https://mc.${stack}.exacttarget.com/cloud/#app/Journey%20Builder/%23${encodeURIComponent(journey.id)}/${journey.version || 1}`
+  return `${coreOrigin(stack)}/cloud/#app/Journey%20Builder/%23${encodeURIComponent(journey.id)}/${journey.version || 1}`
 }
 
 // ── Node types ─────────────────────────────────────────────
 const TYPE_LABELS = {
+  PUSHINBOXACTIVITY: 'Inbox',
+  SENDTOLINESYNC: 'LINE Message',
+  WHATSAPPSESSIONTRANSFERACTIVITY: 'WhatsApp Session Transfer',
   EMAILV2: 'Email', EMAIL: 'Email', SMSSYNC: 'SMS', SMS: 'SMS', PUSHNOTIFICATIONACTIVITY: 'Push notification',
-  INAPPSYNCACTIVITY: 'In-app message', INBOXACTIVITY: 'Inbox message', WHATSAPPACTIVITY: 'WhatsApp',
-  WAIT: 'Wait', WAITBYDURATION: 'Wait by duration', WAITBYATTRIBUTE: 'Wait by attribute', WAITUNTILDATE: 'Wait until date',
-  WAITUNTILEVENT: 'Wait until event', STOWAIT: 'Einstein STO', MULTICRITERIADECISION: 'Decision split',
+  INAPPSYNCACTIVITY: 'In-App Message', INBOXACTIVITY: 'Inbox message', WHATSAPPACTIVITY: 'WhatsApp',
+  WAIT: 'Wait', WAITBYDURATION: 'Wait by duration', WAITBYATTRIBUTE: 'Wait By Attribute', WAITUNTILDATE: 'Wait Until Date',
+  WAITUNTILSPECIFICDATE: 'Wait Until Date',
+  WAITUNTILCHATRESPONSE: 'Wait Until Chat Response',
+  WAITUNTILPUSHINAPPENGAGEMENT: 'Wait Until In-App Event',
+  WAITUNTILPUSHENGAGEMENT: 'Wait Until Push Event',
+  WAITUNTILAPI: 'Wait Until Event', WAITUNTILEVENT: 'Wait Until Event', STOWAIT: 'Einstein STO', MULTICRITERIADECISION: 'Decision split',
   RANDOMSPLIT: 'Random split', ENGAGEMENTSPLIT: 'Engagement split', ENGAGEMENTDECISION: 'Engagement split',
-  ABNTEST: 'Path optimizer', EINSTEINSPLIT: 'Einstein split', UPDATECONTACTDATA: 'Update contact',
+  ABNTEST: 'Path optimizer', ABNTESTSTOP: 'Winner', EINSTEINSPLIT: 'Einstein split', UPDATECONTACTDATA: 'Update contact',
   CONTACTDECISION: 'Decision split', SALESCLOUDACTIVITY: 'Salesforce activity', SALESFORCESALESCLOUDACTIVITY: 'Salesforce activity',
   OBJECTACTIVITY: 'Salesforce activity', REST: 'Custom activity', EVENT: 'Event', JOIN: 'Join',
+  SALESFORCEACCOUNTACTIVITY: 'Account', SALESFORCECAMPAIGNMEMBERACTIVITY: 'Campaign Member',
+  SALESFORCECASEANDCONTACTACTIVITY: 'Case', SALESFORCECONTACTACTIVITY: 'Contact',
+  SALESFORCELEADCONVERSIONACTIVITY: 'Convert Lead', SALESFORCELEADACTIVITY: 'Lead',
+  SALESFORCEGENERICOBJECTACTIVITY: 'Object Activity', SALESFORCEOPPORTUNITY: 'Opportunity', SALESFORCETASKACTIVITY: 'Task',
 }
 export const nodeTypeLabel = (type) => TYPE_LABELS[String(type || '').toUpperCase()] || (type ? String(type) : 'Activity')
+
+const WAIT_DURATION_TYPES = new Set(['WAIT', 'WAITBYDURATION'])
+const WAIT_DURATION_UNITS = new Set(['SECOND', 'MINUTE', 'HOUR', 'DAY', 'WEEK', 'MONTH', 'YEAR'])
+const WAIT_DATE_TYPES = new Set(['WAITUNTILSPECIFICDATE', 'WAITUNTILDATE'])
+const WAIT_EVENT_TYPES = new Set(['WAITUNTILAPI', 'WAITUNTILEVENT'])
+const WAIT_UI_TYPES = new Set([...WAIT_DATE_TYPES, ...WAIT_EVENT_TYPES, 'WAITBYATTRIBUTE', 'WAITUNTILCHATRESPONSE', 'WAITUNTILPUSHINAPPENGAGEMENT', 'WAITUNTILPUSHENGAGEMENT'])
+const SALESFORCE_EXTENSION_TYPES = new Map([
+  ['Salesforce_Activity_Account', 'SALESFORCEACCOUNTACTIVITY'],
+  ['Salesforce_Activity_CampaignMember', 'SALESFORCECAMPAIGNMEMBERACTIVITY'],
+  ['Salesforce_Activity_Case', 'SALESFORCECASEANDCONTACTACTIVITY'],
+  ['Salesforce_Activity_Contact', 'SALESFORCECONTACTACTIVITY'],
+  ['Salesforce_Activity_Lead', 'SALESFORCELEADACTIVITY'],
+  ['Salesforce_Activity', 'SALESFORCEGENERICOBJECTACTIVITY'],
+  ['Salesforce_Activity_Opportunity', 'SALESFORCEOPPORTUNITY'],
+  ['Salesforce_Activity_Task', 'SALESFORCETASKACTIVITY'],
+])
+const SALESFORCE_DISPLAY_TYPES = new Set([...SALESFORCE_EXTENSION_TYPES.values(), 'SALESFORCELEADCONVERSIONACTIVITY'])
+
+export function nodeDisplayType(node) {
+  const type = node?.type || ''
+  const activity = node?.raw || node
+  if (String(type).toUpperCase() === 'SALESCLOUDACTIVITY') {
+    return SALESFORCE_EXTENSION_TYPES.get(activity?.configurationArguments?.applicationExtensionKey) || type
+  }
+  const uiType = String(activity?.metaData?.uiType || '').toUpperCase()
+  return String(type).toUpperCase() === 'WAIT' && WAIT_UI_TYPES.has(uiType) ? uiType : type
+}
 
 export function nodeKind(type) {
   const t = String(type || '').toUpperCase()
   if (t === 'ENTRY') return 'entry'
   if (t === 'EXIT') return 'exit'
+  if (t === 'ABNTESTSTOP') return 'action'
   if (/WAIT/.test(t)) return 'wait'
   if (/SPLIT|DECISION|ABNTEST/.test(t)) return 'split'
-  if (/EMAIL|SMS|PUSH|INAPP|INBOX|WHATSAPP/.test(t)) return 'message'
+  if (/EMAIL|SMS|PUSH|INAPP|INBOX|WHATSAPP|SENDTOLINESYNC/.test(t)) return 'message'
   return 'action'
 }
 
 const ca = (a) => a?.configurationArguments || {}
 
+function waitDurationLabel(configuration) {
+  const value = configuration?.waitDuration
+  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') return ''
+  const duration = Number(value)
+  const unit = String(configuration?.waitUnit || '').trim().toUpperCase().replace(/S$/, '')
+  if (!Number.isFinite(duration) || duration < 0 || !WAIT_DURATION_UNITS.has(unit)) return ''
+  return `${duration} ${unit.toLowerCase()}${duration === 1 ? '' : 's'}`
+}
+
 /** One line about what a node does, for the canvas. */
 export function nodeSummary(n) {
   // A canvas node (with `raw`) or the activity itself.
   const a = n.raw && n.type !== 'ENTRY' ? n.raw : n
-  const t = String(a.type || '').toUpperCase()
+  const t = String(nodeDisplayType(a)).toUpperCase()
   const c = ca(a)
   if (t === 'ENTRY') return a.eventDefinitionKey ? `Event ${a.eventDefinitionKey}` : nodeTypeLabel(a.triggerType)
   if (t === 'EMAILV2' || t === 'EMAIL') return c.triggeredSend?.emailSubject ? `Subject: ${c.triggeredSend.emailSubject}` : ''
-  if (t === 'WAIT' || t === 'WAITBYDURATION') return c.waitDuration != null ? `${c.waitDuration} ${String(c.waitUnit || '').toLowerCase()}` : ''
-  if (t === 'WAITUNTILDATE') return c.specifiedDateTime ? `Until ${formatDateTime(c.specifiedDateTime)}` : ''
+  if (WAIT_DURATION_TYPES.has(t)) return waitDurationLabel(c)
+  if (WAIT_DATE_TYPES.has(t)) return c.specifiedDateTime ? `Until ${formatDateTime(c.specifiedDateTime)}` : ''
   if (t === 'WAITBYATTRIBUTE') return c.attributeName || c.waitForAttribute || ''
   if (a.outcomes?.length > 1) return `${a.outcomes.length} paths`
   return ''
 }
 
+const OUTCOME_LABELS = new Map([
+  ['undersaturatedLabel', 'Undersaturated'],
+  ['winbackLabel', 'Winback'],
+  ['selectiveLabel', 'Selective Subscriber'],
+  ['windowShopperLabel', 'Window Shopper'],
+  ['loyalistLabel', 'Loyalist'],
+  ['mostLikelyLabel', 'Most Likely'],
+  ['moreLikelyLabel', 'More Likely'],
+  ['lessLikelyLabel', 'Less Likely'],
+  ['leastLikelyLabel', 'Least Likely'],
+  ['mostEngagedLabel', 'Most Engaged'],
+  ['moreEngagedLabel', 'More Engaged'],
+  ['lessEngagedLabel', 'Less Engaged'],
+  ['leastEngagedLabel', 'Least Engaged'],
+  ['remainderLabel', 'Remainder'],
+  ['almostSaturatedLabel', 'Almost Saturated'],
+  ['onTargetLabel', 'On Target'],
+  ['saturatedLabel', 'Saturated'],
+])
+
 export function outcomeLabel(o, i) {
   const m = o?.metaData || {}
   const pct = o?.arguments?.percentage
-  return m.label || m.pathName || o?.arguments?.branchResult || (pct != null ? `${pct}%` : '') || (i != null ? `Path ${i + 1}` : '')
+  return OUTCOME_LABELS.get(m.label) || m.label || m.pathName || OUTCOME_LABELS.get(m.i18nLabel) || o?.arguments?.branchResult || (pct != null ? `${pct}%` : '') || (i != null ? `Path ${i + 1}` : '')
 }
 
 // ── Graph ──────────────────────────────────────────────────
@@ -115,7 +281,20 @@ export function journeyGraph(journey) {
 
   let exitCount = 0
   for (const a of activities) {
-    nodes.push({ key: a.key, type: a.type, name: a.name || nodeTypeLabel(a.type), raw: a })
+    const type = String(a.type || '').toUpperCase()
+    const displayType = nodeDisplayType(a)
+    const nameKey = String(a.name || '').toUpperCase()
+    const durationName = WAIT_DURATION_TYPES.has(String(displayType).toUpperCase()) && ['', 'WAIT', 'WAITBYDURATION', 'WAIT BY DURATION'].includes(nameKey.trim()) ? waitDurationLabel(ca(a)) : ''
+    const automaticName = ['ABNTESTSTOP', 'SENDTOLINESYNC', 'WHATSAPPSESSIONTRANSFERACTIVITY', 'INAPPSYNCACTIVITY', 'PUSHINBOXACTIVITY'].includes(type) && nameKey === type
+    const dateName = WAIT_DATE_TYPES.has(String(displayType).toUpperCase()) && (nameKey === 'WAIT' || nameKey === 'WAIT UNTIL DATE' || WAIT_DATE_TYPES.has(nameKey))
+    const attributeName = String(displayType).toUpperCase() === 'WAITBYATTRIBUTE' && ['WAIT', 'WAITBYATTRIBUTE', 'WAIT BY ATTRIBUTE'].includes(nameKey)
+    const chatName = String(displayType).toUpperCase() === 'WAITUNTILCHATRESPONSE' && ['WAIT', 'WAITUNTILCHATRESPONSE', 'WAIT UNTIL CHAT RESPONSE'].includes(nameKey)
+    const eventName = WAIT_EVENT_TYPES.has(String(displayType).toUpperCase()) && (nameKey === 'WAIT' || nameKey === 'WAIT UNTIL EVENT' || WAIT_EVENT_TYPES.has(nameKey))
+    const inAppName = String(displayType).toUpperCase() === 'WAITUNTILPUSHINAPPENGAGEMENT' && ['WAIT', 'WAITUNTILPUSHINAPPENGAGEMENT', 'WAIT UNTIL IN-APP EVENT'].includes(nameKey)
+    const pushName = String(displayType).toUpperCase() === 'WAITUNTILPUSHENGAGEMENT' && ['WAIT', 'WAITUNTILPUSHENGAGEMENT', 'WAIT UNTIL PUSH EVENT'].includes(nameKey)
+    const salesforceName = SALESFORCE_DISPLAY_TYPES.has(String(displayType).toUpperCase()) && (nameKey === type || nameKey === String(displayType).toUpperCase())
+    const name = durationName || (automaticName || dateName || attributeName || chatName || eventName || inAppName || pushName || salesforceName ? nodeTypeLabel(displayType) : a.name || nodeTypeLabel(displayType))
+    nodes.push({ key: a.key, type: a.type, name, raw: a })
     const outs = a.outcomes || []
     const multi = outs.length > 1
     outs.forEach((o, i) => {
@@ -234,9 +413,9 @@ export function describeCriteria(xml) {
 
 /**
  * Display data for ActivityCard (see utils/activityTypes.js). `nameOf(key)` names
- * the step a path leads to.
+ * the step a path leads to; `names` is fetchSendNames() for an email step's profiles.
  */
-export function describeJourneyNode(node, nameOf = (k) => k) {
+export function describeJourneyNode(node, nameOf = (k) => k, names = null) {
   const a = node.raw || {}
   const t = String(node.type || '').toUpperCase()
   const c = ca(a)
@@ -260,11 +439,24 @@ export function describeJourneyNode(node, nameOf = (k) => k) {
   } else if (t === 'EMAILV2' || t === 'EMAIL') {
     const ts = c.triggeredSend || {}
     main.push(['Email', formatValue(ts.emailName || a.metaData?.emailName || a.name)], ['Subject', formatValue(ts.emailSubject)],
-      ['Preheader', formatValue(ts.preHeader)], ['Email ID', formatValue(ts.emailId)], ['Send classification', formatValue(ts.sendClassificationId)],
-      ['Sender profile', formatValue(ts.senderProfileId)], ['Delivery profile', formatValue(ts.deliveryProfileId)])
+      ['Preheader', formatValue(ts.preHeader)], ['Email ID', formatValue(ts.emailId)])
+    // Names when they were read (fetchSendNames), else the IDs, labelled as IDs (live test, 2026-11-07).
+    for (const [label, field, list] of [['Send classification', 'sendClassificationId', 'sendClassifications'], ['Sender profile', 'senderProfileId', 'senderProfiles'], ['Delivery profile', 'deliveryProfileId', 'deliveryProfiles']]) {
+      const id = ts[field]
+      if (!id) continue
+      const item = names?.[list]?.get(lc(id))
+      if (item?.name) {
+        const fromText = item.fromEmail ? (item.fromName && item.fromName !== item.fromEmail ? `${item.fromName} <${item.fromEmail}>` : item.fromEmail) : ''
+        main.push([label, list === 'senderProfiles' && fromText && fromText !== item.name ? `${item.name} (from ${fromText})` : item.name])
+        extra.push([`${label} ID`, String(id)])
+      } else {
+        main.push([`${label} ID`, String(id)])
+      }
+    }
     tables.push(kvTable('Send settings', ts, true))
   } else if (/WAIT/.test(t)) {
-    if (c.waitDuration != null) main.push(['Wait', `${c.waitDuration} ${String(c.waitUnit || '').toLowerCase()}`])
+    const duration = waitDurationLabel(c)
+    if (duration) main.push(['Wait', duration])
     if (c.specifiedDateTime) main.push(['Until', formatDateTime(c.specifiedDateTime)])
     if (c.timeZone || c.timezone) main.push(['Time zone', formatValue(c.timeZone || c.timezone)])
     if (c.waitEndDateAttributeExpression || c.attributeName) main.push(['Attribute', formatValue(c.waitEndDateAttributeExpression || c.attributeName)])
@@ -280,22 +472,23 @@ export function describeJourneyNode(node, nameOf = (k) => k) {
   // Paths of a split or decision, with their criteria.
   const outs = a.outcomes || []
   if (outs.length > 1) {
+    const criteriaFor = (o) => o.arguments?.criteria || c.criteria?.[o.key]
     tables.push({
       title: 'Paths', columns: ['Path', 'Criteria or share', 'Leads to'],
       rows: outs.map((o, i) => [
         outcomeLabel(o, i),
-        o.arguments?.criteria ? describeCriteria(o.arguments.criteria) : o.arguments?.percentage != null ? `${o.arguments.percentage}%` : formatValue(o.arguments?.branchResult ?? ''),
+        criteriaFor(o) ? describeCriteria(criteriaFor(o)) : o.arguments?.percentage != null ? `${o.arguments.percentage}%` : formatValue(OUTCOME_LABELS.get(o.metaData?.i18nLabel) || OUTCOME_LABELS.get(o.metaData?.label) || (o.arguments?.branchResult ?? '')),
         o.next ? nameOf(o.next) : 'Exit',
       ]),
     })
-    const criteria = outs.map((o, i) => (o.arguments?.criteria ? `-- ${outcomeLabel(o, i)}\n${o.arguments.criteria}` : null)).filter(Boolean)
+    const criteria = outs.map((o, i) => (criteriaFor(o) ? `-- ${outcomeLabel(o, i)}\n${criteriaFor(o)}` : null)).filter(Boolean)
     if (criteria.length) tables.push({ title: 'Criteria as defined (XML)', columns: ['Value'], rows: [[criteria.join('\n\n')]], extra: true })
   }
   if (a.arguments && t !== 'ENTRY') tables.push(kvTable('Arguments', a.arguments, true))
   if (a.metaData && t !== 'ENTRY') tables.push(kvTable('Details', a.metaData, true))
 
   return {
-    typeLabel: t === 'ENTRY' ? 'Entry' : t === 'EXIT' ? 'Exit' : nodeTypeLabel(a.type),
+    typeLabel: t === 'ENTRY' ? 'Entry' : t === 'EXIT' ? 'Exit' : nodeTypeLabel(nodeDisplayType(node) || a.type),
     title: node.name,
     link: null,
     main: main.filter(([, v]) => v !== '—'),
@@ -320,24 +513,19 @@ export async function fetchJourneyEmailAsset(stack, emailId) {
 }
 
 // ── Export ─────────────────────────────────────────────────
-export function journeyOverviewRows(j) {
-  return [
-    ['Name', j.name], ['Status', j.status], ['Version', j.version], ['Key', j.key], ['Description', j.description],
-    ['Entry mode', j.entryMode], ['Created', formatDateTime(j.createdDate)], ['Modified', formatDateTime(j.modifiedDate)],
-    ['Last published', formatDateTime(j.lastPublishedDate)], ['ID', j.id],
-  ].filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])
-}
+// Overview rows: Journey Builder's properties panel (utils/journeySummary.js).
+export { journeyOverviewRows }
 
-export function journeyDoc(journey, graph, layout, diagram = null) {
+export function journeyDoc(journey, graph, layout, diagram = null, names = null, extra = {}) {
   const ordered = [...graph.nodes].filter((n) => n.type !== 'EXIT')
     .sort((a, b) => (layout.pos.get(a.key)?.lane - layout.pos.get(b.key)?.lane) || (layout.pos.get(a.key)?.depth - layout.pos.get(b.key)?.depth))
-  const blocks = [{ type: 'h', level: 2, text: 'Overview' }, { type: 'kv', rows: journeyOverviewRows(journey) },
+  const blocks = [{ type: 'h', level: 2, text: 'Overview' }, { type: 'kv', rows: journeyOverviewRows(journey, extra) },
     // The canvas as a drawing (feedback #1009), passed in as an SVG string.
     ...(diagram ? [{ type: 'h', level: 2, text: 'Journey' }, { type: 'svg', svg: diagram, note: 'Journey diagram: in the HTML and PDF downloads.' }] : []),
     { type: 'h', level: 2, text: 'Steps' }]
   const nameOf = (k) => graph.nodes.find((x) => x.key === k)?.name || k
   for (const n of ordered) {
-    const d = describeJourneyNode(n, nameOf)
+    const d = describeJourneyNode(n, nameOf, names)
     const next = graph.edges.filter((e) => e.from === n.key).map((e) => {
       const to = graph.nodes.find((x) => x.key === e.to)
       return `${e.label ? `${e.label}: ` : ''}${to?.type === 'EXIT' ? 'Exit' : to?.name || e.to}`

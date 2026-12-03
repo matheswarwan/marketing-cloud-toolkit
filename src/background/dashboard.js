@@ -2,10 +2,13 @@
 // trial; public/dashboardPanel.js). Reads every automation and journey of the
 // current business unit, like the overview pages, and sends back a small summary.
 // Kept for 10 minutes per stack and business unit unless the card asks for a refresh.
+import { legacyRows } from '../utils/automationPaging.js'
 import { sfmcFetch } from './fetchProxy.js'
 import { storageGet } from './chromeAsync.js'
 import { summarizeAutomations, summarizeJourneys } from '../utils/summaries.js'
+import { groupJourneyVersions } from '../utils/journeyVersions.js'
 import { WATCHES_KEY, watchType, automationStatusName } from '../utils/watches.js'
+import { coreOrigin } from '../utils/sfmcHosts.js'
 
 const AS = (stack) => `https://mc.${stack}.marketingcloudapps.com/AutomationStudioFuel3/fuelapi`
 const JB = (stack) => `https://jbinteractions.${stack}.marketingcloudapps.com/fuelapi/interaction/v1`
@@ -17,16 +20,19 @@ const running = new Map() // `stack:buId` → Promise
 
 async function currentBU(stack) {
   try {
-    const d = await sfmcFetch({ url: `https://mc.${stack}.exacttarget.com/cloud/fuelapi/platform-internal/v1/accounts/@current` })
+    const d = await sfmcFetch({ url: `${coreOrigin(stack)}/cloud/fuelapi/platform-internal/v1/accounts/@current` })
     return { id: d?.accountId ?? d?.id ?? d?.memberId ?? '', name: d?.name || '' }
   } catch {
     return { id: '', name: '' }
   }
 }
 
-async function automationPage(stack, skip, top) {
-  const d = await sfmcFetch({ url: `${AS(stack)}/legacy/v1/beta/automations/automation/definition/?$top=${top}&$skip=${skip}&$sort=${encodeURIComponent('lastRunTime desc')}&view=gridView` })
-  return { entries: d?.entry || [], total: d?.totalResults ?? (d?.entry || []).length }
+// `skip` counts rows; the list wants a page number (feedback #1100, utils/automationPaging.js).
+function automationPage(stack, skip, top) {
+  return legacyRows(skip, top, async (page) => {
+    const d = await sfmcFetch({ url: `${AS(stack)}/legacy/v1/beta/automations/automation/definition/?${page}&$sort=${encodeURIComponent('lastRunTime desc')}&view=gridView` })
+    return { entries: d?.entry || [], total: d?.totalResults ?? (d?.entry || []).length }
+  })
 }
 
 /** Every automation (up to 2,000), 50 at a time, as the overview reads them (feedback #28's fallback included). */
@@ -44,22 +50,26 @@ export async function listAutomations(stack) {
     }
     if (!fresh.length) break
     fresh.forEach((a) => { seen.add(a.id); items.push(a) })
-    total = r.total
+    if (r.entries.length) total = r.total
   }
   return items
 }
 
-/** Every journey's latest version (up to 2,000). */
+/**
+ * Every journey once, by its live version when it has one (up to 2,000 versions): the
+ * latest version alone counted a published journey with a newer draft as a draft, so
+ * the card said 28 live where Home said 40 (live test, 2026-11-08).
+ */
 export async function listJourneys(stack) {
   const items = []
   for (let page = 1; items.length < MAX_ITEMS; page++) {
-    const params = new URLSearchParams({ $page: String(page), $pageSize: String(PAGE), $orderBy: 'ModifiedDate DESC', mostRecentVersionOnly: 'true' })
+    const params = new URLSearchParams({ $page: String(page), $pageSize: String(PAGE), $orderBy: 'ModifiedDate DESC', mostRecentVersionOnly: 'false' })
     const d = await sfmcFetch({ url: `${JB(stack)}/interactions?${params}` })
     const got = d?.items || []
     items.push(...got)
     if (got.length < PAGE || items.length >= (d?.count ?? Infinity)) break
   }
-  return items
+  return groupJourneyVersions(items).map((g) => g.primary)
 }
 
 /** What the card shows: plain data only (names, counts, ids for links). */

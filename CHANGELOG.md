@@ -2,6 +2,178 @@
 
 All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are published to the Chrome Web Store as updates to the former SFMC Query Saver listing (1.x). Entries before 2.0.18 are the GitHub release notes, unchanged; "Checked headless" notes describe testing at the time.
 
+## Unreleased
+
+**New:**
+- Emails > preview: Show as screen sizes (phones, tablet, desktop) and mail app views (Apple Mail on iPhone, Gmail app, Gmail on the web with clipping after about 102 KB, Outlook for Windows with its [if mso] parts and without the CSS it ignores, Outlook.com), combined with the Dark and Images off switches; Checks lists features some mail apps ignore. All in the browser, labelled approximations (feedback #1117).
+
+**Changed:**
+- Run Query opens with your last panels or one empty panel (Settings > Running queries); by default it learns which from what you do first after it opens, and Reopen last panels brings the old ones back (feedback #1111). Start fresh is now the first button in the toolbar (feedback #1113).
+- About is in the sidebar (feedback #1109); Features can show only what is new since a version (feedback #1107).
+- A page opens at the top instead of at the last page's scroll position (feedback #1110); Capture this page shows the scrolled part on screen, not the top (feedback #1108).
+- Automations: Refresh is a button in the automation's toolbar, and SFMC calls no longer come from the browser's HTTP cache, so a query edited in Automation Studio shows its new SQL after Refresh (feedback #1123).
+- Feedback: a question needs an email, since it cannot be answered otherwise (feedback #1112); I like it opens the Chrome Web Store review page, where reviews are public (feedback #1114).
+- Folder trees (Data Extensions, CloudPages, Emails, Automations, Journeys): opening a folder lists its sub-folders and then its items, and clicking an item opens it as in the list (feedback #1119). Long folder names scroll sideways and show in full on hover (feedback #1118).
+- Run Query: Full screen on a panel now covers the whole window, sidebar and top bar included; Esc or the button leaves it (feedback #1122).
+- Run Query: SFMC's "Old style JOIN (ANSI JOINs) syntax is not allowed" error now explains the cause and the fix, and a new lint rule QS066 marks the old outer join operators *= and =*, which SFMC refuses with that error (feedback #1121).
+
+**Fixed:**
+- Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).
+- SOAP pages (Users and roles, Sends, Subscriber lookup and others) on stacks without a webservice.<stack> address (s11, s12, s13, s50, s51): SOAP goes to the account's own SOAP address from its endpoint list, then the tenant address from the login, then webservice.<stack> (feedback #1102, #1103, #1116).
+
+## 2.0.23 (2026-11-12)
+
+No permission changes since 2.0.22. **First feature that changes SFMC data:** Remove contacts from a journey (below). Administrators can turn it off with the new policy `disableJourneyWrites`; the privacy policy says so.
+
+**New:**
+- Journeys > Remove contacts from a journey: Contact Keys from a pasted list, a file or a data extension column, sent to Journey Builder 50 at a time after you review them and type the number to confirm; each contact's exit status is read back.
+- Contacts: Subscriber lookup (one subscriber's status, lists and attributes), Contact deletions (deletion requests and their status), Suppression lists, SMS subscriptions, and a Data model page (attribute groups and their data extensions).
+- Sending: Transactional sends, Triggered sends, Sends (recent sends with their counts), Event notifications (ENS subscriptions with a sample callback page) and Send settings (send classifications, sender profiles and what uses them). Setup: Users and roles, Business units with a MID lookup, and File locations.
+- Recycle bin for deleted data extensions and Content Builder items, and a Content Builder clean-up report (unused, old and duplicate items).
+- Automation: Import results page, and recent runs on import activity cards.
+- Content > Changes: what was created or modified in a period, and by whom (feedback #1087).
+- Journey pages show what Journey Builder shows: status, activity count, duration, entry data extension, re-entry setting and contact counts per step, plus the journey's audit log. A journey's page can check whether a contact is in it and draw contact paths on the canvas (feedback #1088, #1089, #1094, #1095); Contact journeys moved under Journeys.
+- Automations show Automation Studio's own icons (read from your SFMC stack, not shipped with the extension) and the details Automation Studio shows: created, saved and paused by, folder, and the schedule start in the schedule's time zone.
+- Email validation can write to a copy of the data extension, summarizes results by category, and runs in the background with a notice when it ends; Activity history lists background jobs (feedback #1090 to #1092).
+- Preview data opens as its own page (also in a new tab), with Load 50k rows and Load last N rows (feedback #1097).
+
+**Changed:**
+- What's New shows 3 items a page with Previous and Next (feedback #1083).
+- AI answers are formatted (lists, bold, code) instead of raw Markdown (feedback #1096).
+- Saved Emails keep each save's content once, so more emails fit, and say when Chrome refuses a save (feedback #1086).
+- Where used links data extensions to their pages (feedback #1098).
+
+**Fixed:**
+- ORDER BY without TOP runs: OFFSET 0 ROWS is added when you run, validate or save (feedback #1093); the SQL check for it is now a warning.
+- Data > Where used: on windows 1024px or wider, the search results and field lists scroll to the last row (they were cut off). Contributed by João Avila (PR #11).
+- Content Builder and Journey Builder sessions start through their SSO page and wait longer on slow stacks, with a hint on what to open (feedback #1099); stack 1 uses the right hosts.
+
+## 2.0.22 (2026-11-09)
+
+No permission changes since 2.0.21.
+
+**New:**
+- Create DE > Ask an AI (feedback #1084): describe the data extension and copy a prompt with SFMC's field rules into the AI assistant you use, then paste its JSON answer. The name, fields (types, lengths, decimals, primary keys, required, defaults), sendable and retention settings and example rows are filled in for you to check; you still pick the folder. The Toolkit sends nothing. The Paste rows box also reads such an answer.
+- SQL check QS065 (feedback #1085): an ntext data view column (`_Job.DynamicEmailSubject`) in SELECT DISTINCT, UNION, GROUP BY or ORDER BY is marked before you run, with a fix that wraps it in CAST(... AS NVARCHAR(4000)). The ntext errors SFMC returns are explained with the same fix.
+- Run Query: a failed run shows SFMC's reason. The activity runs once more in a temporary automation whose run log holds the error text; the automation is deleted right after.
+- Run Query: Excel download above every results table, with the SQL on the first sheet and the rows shown (after search, filters and sorting) on the second.
+- Journeys: a version picker on the journey page, with a link to the published version.
+
+**Changed:**
+- What's New fits the window (feedback #1083): the title, close button and Got it stay in view, only the list scrolls, older news is behind Show earlier updates, and Esc closes it.
+- Run Query result data extensions have no primary key and no required fields, so SFMC no longer drops duplicate rows (a UNION ALL of 40 rows twice showed 40).
+- Home, Journey overview and the Marketing Cloud dashboard card count each journey by its live version (a published journey with a newer draft counted as a draft).
+- Statuses read in words ("Paused schedule", "Scheduled to publish"); a schedule ending in 2079 (SFMC's no end date) reads "No end date"; imports into a list show "List ID n".
+- Setup > Installed Packages lists only the endpoints a package uses; SFMC's internal services are hidden.
+
+**Fixed:**
+- Templates rollback and Settings > Clean up delete automations through Automation Studio's own endpoint (the REST delete answered 404 and left automations behind); Clean up also lists leftover SFMCQS_run_ automations.
+- Home showed "—" for journeys when the overview preload was still reading.
+- An automation opened by its REST ID stayed on Loading.
+- Email search keeps only real matches (Content Builder's contains also matches any one word).
+- Automation Studio links use the list ID; import update types and targets; run history health chips; watch status; Create DE send field and required defaults; DE search with `_`; editor autocomplete and tooltips; plurals and text.
+
+## 2.0.21 (2026-11-06)
+
+No GitHub release was made for 2.0.21; its store zip is `releases/sfmc-toolkit-2.0.21.zip` (built at 483ab74, SHA-256 7257864c2704b0cc9de3831d6998eac646ce0ea640c7b372c1930663b88099f0). Same permissions as 2.0.20, plus `https://cloudflare-dns.com` in the CSP for the Domains DNS checks.
+
+**New:**
+- Setup > Domains and Installed Packages (feedback #1077, #1078, #1079): sender domains with SPF, DKIM and DMARC explained (DNS checks are off until you turn them on), From addresses at risk, custom domain certificates, installed packages with their endpoints, and an alert when a package's client secret is about to expire.
+- Contacts > Publication Lists (feedback #1080): subscribers per list by status, counted in the background.
+- Customize Home: hide, show and reorder Home's sections and cards (kept in this browser).
+- Run Query: a query that only reads one data extension shows its rows without a Query Activity, and loads the rest up to 50,000 rows (feedback #1076); a Search rows box finds text in any column of the results.
+
+**Changed:**
+- Run Query's data extensions and Query Activities are deleted from SFMC after 7 days (feedback #1081); the SQL stays in the query's history. Settings > Running queries changes the days or turns it off.
+- Email validation: pick a sendable data extension on the page and see its details, an Email addresses tab, a 50,000-row limit.
+- Primary colour is Salesforce Lightning brand blue.
+
+**Fixed:**
+- Preview data: filtering from a later page shows the matching rows (feedback #1082).
+- Emails > Preview with data refuses a data extension that is not sendable before reading its rows (feedback #1075): SFMC refuses to preview with one (error 10005). Type values still works without a data extension.
+
+## 2.0.20 (2026-11-04)
+
+**New:**
+- Saved CloudPages (feedback #1045): each time you save a CloudPage (landing page, web page or code resource), the version is kept in this browser like Saved Emails (10 newest per page), with a preview (scripts off) and Revert. Content > Saved CloudPages; Settings > Emails and CloudPages turns it off; admin policy `disableHistory` stops it. The CloudPages editor is assumed to save through the Content Builder asset API, not yet seen live.
+- Code and Compare on Saved Emails and Saved CloudPages (feedback #1046): each version has Preview and Code (the HTML with slots and blocks filled in, AMPscript as written; code resources open as code), and Compare with shows two versions side by side, as code with the changed lines and words marked or as two previews.
+- Restore by myself (feedback #1045): beside Revert and Restore in Saved Emails, Saved CloudPages and Saved Activities. It gives the request that puts the version back (method, REST path, the JSON body to download, the token call and a cURL command, or all of it as a Markdown file) to send with your own installed package. Restore stays.
+
+- Emails, Preview with data (feedback #1055 to #1058): the data extension and row are chosen in a dialog with folders and search; the preview runs as soon as a row is picked (the button is now Preview); the subject line and preheader follow the row (filled in here when SFMC does not send them); Type values lists the attributes the email uses and fills them in as you type.
+- Emails > Preview with data > Type values (feedback #1070): attributes in a foldable table (Attribute, Value, From); the list comes from the email (now also bare field names in AMPscript such as iif(region == 'ON', ...)) or from a data extension's fields; Add attribute adds your own. The folders and email list fold into a rail with an open button, like the sidebar.
+- Automation Overview canvas laid out like Automation Studio's workflow view (feedback #1072): a Starting source column with the schedule as labelled fields and Active / Paused, then one column per step with numbered cards (1.1 SQL Query) and an icon tile. The Toolkit's own styling; the download keeps its drawing.
+- AI dialogs (Summarize, Explain, Ask AI) can be minimized while the model downloads or writes; a card in the corner shows its state and opens it again (feedback #1074). Activities: Fetch all removed, Search with an empty box lists all (feedback #1073).
+- Automations folder fix (feedback #1071): SFMC ignored the first folder filter and listed every automation. The Toolkit now tries several folder requests, keeps the first that really narrows the list (or filters rows that name their folder), and says so when none works instead of showing everything.
+- Folder trees on Automations, Journeys (feedback #1064) and Data Extensions (feedback #1065): pick a folder to list what is in it. Automation Studio and Journey folders come from the automation folders API (categorytype automations and journey, not checked live).
+- Concepts (feedback #1067): a book icon in the top bar explains the terms of the section you are on (query activity, data action, sendable, entry source, AMPscript and more), with a search and All sections.
+- Emails: while previewing with data, the folders and email list fold away (Show emails brings them back; feedback #1061). When SFMC's HTML preview has no subject line or preheader, the Toolkit asks SFMC for them separately (feedback #1062).
+- CloudPages View shows a landing page's source from CloudPages' own landing-pages contents call (entities.html) when its asset has none, in a code editor (feedback #1063). How the landing page and state IDs are found is not yet checked live.
+- CloudPages has a folder tree (feedback #1059); Email validation picks its data extension in the same folder dialog (feedback #1060).
+- Content > Emails (feedback #1054): Content Builder folders, email search by name, subject line or key, and each email's preview, text version and code. Preview with data picks a data extension row: SFMC renders the email for it (guide/v1 email preview, not yet checked live), or the Toolkit fills in the %%Field%% strings itself.
+
+**Changed:**
+- **Permissions:** `https://*.herokuapp.com/*` is now a required host (feedback #1068), so saving Query Studio runs works without a Chrome prompt. Chrome asks existing users to accept it when they update; until they do, Chrome keeps the extension turned off.
+- Fewer calls to SFMC (feedback #1066, #1069): folder trees, the Emails, CloudPages, Journeys and Automations lists, and each automation with its activities are kept in this browser for 30 days (IndexedDB). Opening them again makes no SFMC call; Search asks SFMC only for what changed since the newest stored item (Content Builder's modifiedDate filter for emails and CloudPages; lists sorted by last change for journeys and automations); Refresh reads everything again (also drops deleted items). An automation page asks for its status only when the stored copy says it runs, or on Check status. Settings > Storage > Forget stored SFMC data removes it all.
+- Saved Emails and Saved CloudPages are now the Saved versions tab of Emails and CloudPages (feedback #1059); their old addresses still work.
+- Run Query panels are named after their SQL (feedback #1053): a new panel is "New query", then "_Sent, _Job +2" or "Counts from _Sent" from the tables it reads, until you name it. It was "Panel 1 · date and time".
+- No browser alert or confirm boxes (feedback #1050): every question (Run once, Run this query, deletes, Clear all data, Restart to update) is an in-app dialog.
+- Messages show in a bar at the top of the page instead of a passing toast (feedback #1050): errors stay until closed, with Copy and Report; others close by themselves. Run once and Run this query show their result in the activity card until closed.
+
+**Fixed:**
+- Run once is no longer offered for File Transfer activities: SFMC has no start request for them (it answered 404, feedback #1050).
+- Create DE: the Sendable and Testable switches did not turn on (feedback #1052). Turning Sendable on now also picks the EmailAddress field (or the first field that fits) as the one related to Subscriber Key.
+
+**Build:** test zips (`npm run package -- --test`, or any zip named `*-test-*`) have a To Test page in the sidebar: what to test in each version, with steps and what should happen, Pass / Fail / Skip kept in the browser, and Fail opening Feedback with the item filled in. Store builds leave the page out, and the package script refuses a store zip that contains it. Send results (test builds) sends every result and an optional note per item as one feedback row of kind `test-results`; the tester sees it first and must add a name.
+
+**Changed:**
+- AI Assist writes better SFMC SQL (feedback #1044): each request gets the rules that apply to it (dates and time zones, joins, data views, deduplication, target data extensions and more, written for the Toolkit from Mateusz Dabrowski's SFMC SQL guides at mateuszdabrowski.pl), the fields and joins of the data views it mentions, and matching worked examples. The answer goes through the Toolkit's SQL checks; if they find problems the model gets one round to fix them, and anything left is listed beside the suggestion. Copy prompt copies the instructions and request to use with a larger assistant.
+
+**Fixed:**
+- The Features page and What's New no longer describe old behaviour: no usage analytics (removed in 2.0.18), Clean up is under Settings, the teal colours, the current sidebar groups, Contact journeys under Contacts, the one-time Chrome OK for saving Query Studio runs, and the removed "Not seeing your saves?" request log.
+
+## 2.0.19 (2026-11-03)
+
+**New:**
+- Previous and Next on automation and journey pages, with "2 of 40" and the ← → keys: they step through the list you opened the page from, in the order it was shown (search, filters and sort). Hidden when the page was not opened from a list (feedback #1043).
+- Load everything in the connection menu: reads automations, activities, journeys, entry events, file locations, Content Builder items, Shared and Synchronized data extensions and data extension fields and folders into the caches the pages already use (memory for this tab, and Where used's saved data in the browser), one part after another with a count and time for each, so overviews, Data Extensions, Run Query and Where used open without a wait. Refresh reads everything again, Stop ends it. Nothing is saved to a file or downloaded. Settings > Connection can run it when the Toolkit connects (off by default) (feedback #1037).
+- Automation canvas laid out like Automation Studio: the start source, a lane per step with its activities; also in HTML and PDF downloads (feedback #1035).
+- AI Assist in Run Query can keep working in the background: the panel shows when the suggestion is ready (feedback #1032).
+- Create DE and Where used pages follow the new design; the sidebar shows icons only in narrow windows.
+- Home page, the new start page: connection and business unit, automations and journeys at a glance, what needs a look, watched automations, quick start links, the pages you use most and your recent saved queries (feedback #1025).
+- Report the error: error messages have a link that opens Feedback with the error, the page and the time filled in, to check and edit before sending.
+- Contact journeys: each entry into a journey (definitionInstanceId) shows as one flow, such as Entry attempted, Entry, Journey started, Email, Left the journey, with times on hover; pick an entry to see its path on the canvas (feedback #1020). Results stay while you visit other pages (#1017). Download menu (Markdown, Word, PDF, HTML, with the canvas and the path) and CSV of every step (#1019).
+- Journeys open on an interactive canvas laid out like Journey Builder: pan, zoom, a minimap, keyboard navigation, horizontal or vertical layout, an icon per activity type and each activity's settings. Contributed by João Lucas ([@jolucas245](https://github.com/jolucas245)) in pull request #3, the project's first outside contribution.
+- Journey HTML and PDF downloads draw the new journey canvas (shapes, icons, connectors, path labels, join points).
+- Automation overview: Unwatch per watched automation, Unwatch all, Unwatch the ones not found (feedback #1027).
+- Run Query (feedback #1028):
+  - AI Assist (beta): write a query from a description, or fix the one in the panel, with Chrome's built-in model (Gemini Nano). It runs on the computer: nothing is sent over the network and query results are never in the prompt. The whole prompt is shown before it runs, the answer is a diff you apply or open in a new panel. Needs Chrome 138 or later on a desktop with enough memory; admins can turn it off (`disableAiAssist`).
+  - New look (feedback #1031, from the redesign canvas): teal accent and grey neutrals, rounder cards and pill buttons; the header runs across the top with the sidebar under it; sidebar regrouped (Queries: Run Query, Query Builder, Saved queries; a Contacts group with Contacts, Contact journeys and Email validation; Delete Toolkit runs is now Settings > Clean up). Home has a search box that opens the Ctrl+K search, status bars on the automation and journey tiles, Good places to start, Recent queries and Jump back in. Run Query: pill toolbar, panel status line, Start from cards in an empty panel. Query Builder: header with sources and fields count, New menu, join-type picker with plain descriptions, collapsible Generated SQL bar. Saved queries: a list grouped by date with a details panel (cards still available). Data Extensions: tabs (All, Storage, Where used), detail panel with keys, dates, fields and preview. Clean up: counts, select everything older than 7 days, and an in-page delete confirmation.
+  - Run Query toolbar grouped (feedback #1030): Edit (Format, Fix all, Find and replace, Insert all fields, Clear, Earlier text), Tables (Schema search, Sample rows, Shared snippets), Open (query activity, Query Builder, Diagramforce) and Save (Save as query activity, Share) menus with a line on what each does; Ask AI, Validate, Preview and Run stay on the bar with labels. Narrow panels drop the labels and wrap instead of cutting buttons off.
+  - AI in more places (feedback #1029; experimental, on by default, Settings > Experimental turns it off; shown only in Google Chrome when the built-in model can run): a labelled Ask AI button and Fix with AI under the editor in Run Query; "Describe the query you need" on Home (opens Run Query and asks); Ask AI (drawn as a new builder query) and Explain in Query Builder; Explain on saved queries and query activities; Summarize on automations, journeys and Where used results; Suggest types (from field names only) in Create DE. Email addresses, phone numbers and record IDs are replaced before any prompt, and prompts are cut to fit the model.
+  - Preview: runs the query (or the selection) with TOP 10 to see the first rows quickly.
+  - Sample: the first 10 rows of each data extension in the query, read without running it; data views get a TOP 10 query in a new panel.
+  - Find and replace button (also Ctrl/Cmd+F in the editor).
+  - Clear, with Undo.
+  - Earlier text: the panel's SQL from the last 24 hours (kept before Clear, opening a query activity, AI Assist and Restore, and every few minutes while typing), with a diff and Restore.
+  - Ask before overwriting: opening a query activity into a panel with SQL asks to replace it or open a new panel; Save as query activity into an existing data extension with Overwrite, and Save to data extension with Update, need a tick first.
+
+**Changed:**
+- Data Extensions hides the Description, Modified, Created and ID columns until you turn them on in Columns (feedback #1040).
+- Save email versions, Save Query and Script activity versions, Share queries and Save Query Studio runs are on by default (feedback #1021). Each can be turned off in Settings, admin policies still turn them off, Share still shows what will be sent and asks first, and Query Studio still needs Chrome's permission once. PRIVACY.md and the security summary are updated.
+- Raw JSON on Contact journeys and Contacts shows in the code viewer with Copy (feedback #1018, #1023).
+
+**Fixed:**
+- Where used listed automations by their ID instead of their name, and opening one failed to load its run history ("not a valid identifier"). Results now show the automation name, step and activity, and an automation page opened by that ID switches to the one run history needs (feedback #1041, #1042).
+- Home and Run Query offer once to turn on saving Query Studio runs, since Chrome grants that access only on a click (feedback #1039).
+- Reorder columns on Data Extensions is turned off for now (feedback #1033).
+- Automation details open in Full view again; the canvas is under Overview (feedback #1038).
+- AI Assist on an empty panel shows only the suggested SQL, not a comparison with empty text (feedback #1034).
+- Watched automations showed "SFMC API error 404" for every automation (feedback #1026): watches now remember their business unit and are checked only there, an old error clears on the next good check, and an automation SFMC does not find says so plainly.
+- Contact journeys could not draw a journey when Journey Builder answered 404 for the id in the history (feedback #1024): it now looks the journey up by key and by name, and says when the drawing is from another version.
+- Contacts listed one contact twice, once per address (email, mobile); they are now one contact with its addresses (feedback #1022/#1023).
+- Email validation by contact checked a Contact Builder formula value such as {toLower(@EmailAddress)} as an address (feedback #1022).
+- Run Query: text typed just before closing a panel or the tab could be lost (the save waited 500 ms and was cancelled on close); it is now written.
+
 ## 2.0.18 (2026-11-02)
 
 Security and privacy review (October 2026). Details: `docs/security-summary.md`, `PRIVACY.md`, `security/audits/`.

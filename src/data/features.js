@@ -9,12 +9,16 @@ export const FEATURE_GROUPS = [
     title: 'Getting around',
     intro: 'Marketing Cloud Toolkit replaces SFMC Query Saver and includes everything SFMC Automation Viewer did. Click the toolbar icon to open it in a new tab.',
     items: [
+      { title: 'Customize Home', since: '2.0.21', how: 'Home > Customize Home', detail: 'Hide or show Home\'s sections and cards, and reorder them by dragging or with the arrows. Kept in this browser (and in backups); Reset to default puts everything back. Nothing is sent.' },
       { title: 'Restart to update', since: '2.0.4', detail: 'When Chrome has downloaded a new version, a card offers to restart Marketing Cloud Toolkit into it.' },
       { title: 'Descriptive file names', since: '2.0.4', detail: 'Downloads are named with the business unit, what they contain, and the date and time.' },
       { title: 'Storage by section', since: '2.0.4', how: 'Settings > Storage', detail: 'What takes the space, by section and business unit. Delete one part, or keep only the newest versions of each email.' },
       { title: 'App sessions started for you', how: 'Automatic (Settings > Connection)', detail: 'When the Toolkit opens and at least one SFMC app already has a session, the apps without one are started in the background, one at a time in a tab that closes itself (at most every 10 minutes). The connection menu shows each app as Ready or Starting, and Start missing does it now.' },
-      { title: 'Sections in the sidebar', detail: 'Queries (Saved queries, Run Query, Query Builder, Delete Toolkit runs), Data (Data Extensions, Create DE, Where used, DE storage, Contacts, Email validation), Automation (Automation overview, Automations, Activities, Saved Activities, Templates), Journey (Journey overview, Journeys, Journey Entry, Contact journeys) and Content (CloudPages, Saved Emails), in that order since 2.0.12. Collapse the sidebar to icons with Collapse.' },
+      { title: 'Sections in the sidebar', detail: 'Home, then Queries (Run Query, Query Builder, Saved queries), Data (Data Extensions, Create DE, Where used, DE storage), Contacts (Contacts, Email validation, Publication Lists), Automation (Automation overview, Automations, Activities, Saved Activities, Templates), Journeys (Journey overview, Journeys, Journey Entry, Contact journeys since 2.0.23), Content (Emails and CloudPages, each with a Saved versions tab, and Changes since 2.0.23) and Setup (Domains, since 2.0.21). Settings is at the bottom. Collapse the sidebar to icons with Collapse; in a narrow window it shows icons only.' },
+      { title: 'Concepts', since: '2.0.20', how: 'Book icon in the top bar', detail: 'Plain explanations of the terms used in the section you are on, with a search box and All sections.' },
+      { title: 'Folders', since: '2.0.20', how: 'Left side of Automations, Journeys, Data Extensions, Emails and CloudPages', detail: 'Open a folder to list what is in it, as in SFMC.' },
       { title: 'Search everything', how: 'Ctrl+K (Cmd+K on a Mac), or Search in the top bar', detail: 'Jump to a section, open a saved query or a saved email, or start a search for data extensions, automations, activities, CloudPages or journey entry events.' },
+      { title: 'More to search', since: '2.0.24', how: 'Ctrl+K, type, then Search …', detail: 'Search emails, content blocks and data extensions in Where used, subscribers, starter queries, and a send by its JobID (when you type a number).' },
       { title: 'Several tabs', detail: 'Each click on the toolbar icon opens a new tab, and Ctrl-click opens a section in a new tab. Two tabs never edit the same workspace or Query Builder query.' },
       { title: 'Results 50 at a time', detail: 'Every SFMC search (data extensions, automations, activities, journeys, journey entry events, CloudPages) shows the first 50 results; Load 50 more shows the next.' },
       { title: 'Searches reconnect', since: '2.0.12', detail: 'When Automation Studio, Journey Builder or another SFMC app has no session, a search starts it and tries once more. If it still cannot connect, the page says which app, with Retry and a link to open that app in SFMC to log in, instead of showing no results.' },
@@ -27,6 +31,9 @@ export const FEATURE_GROUPS = [
       { title: 'New tabs next to this one', since: '2.0.11', detail: 'Links into SFMC and other tabs the Toolkit opens appear right after the current tab instead of at the end.' },
       { title: 'Light, dark or system theme', how: 'The moon icon, or Settings', detail: 'System follows your computer.' },
       { title: 'Feedback', how: 'The speech bubble in the top bar', detail: 'Say what happened (or your idea), add details, and attach a screenshot: of this page, of another tab or window such as SFMC, or an image you upload or paste. Draw boxes or freehand on it to point at the problem or cover anything private. Technical details (version, browser, section, stack, business unit, the last failed SFMC calls; never SQL or data) are included unless you untick them, and you can see exactly what is sent. Your name and email are filled in from the last time you sent feedback.' },
+      { title: 'About', since: '2.0.25', how: 'About at the bottom of the sidebar', detail: 'The version, who made it, and links to Features, the privacy policy, feedback, a store review and Settings.' },
+      { title: 'New since a version', since: '2.0.25', how: 'Features > Show', detail: 'Lists only what is new in a version or since it, newest version first.' },
+      { title: 'Review on the Chrome Web Store', since: '2.0.25', how: 'Feedback > I like it, or Settings > About > Write a review', detail: 'Opens the store\'s review page, where reviews are public. A question needs an email, since feedback carries no address otherwise and could not be answered.' },
     ],
   },
   {
@@ -35,7 +42,8 @@ export const FEATURE_GROUPS = [
     intro: 'Queries > Saved queries.',
     items: [
       { title: 'Your business unit first', since: '2.0.6', detail: 'Shows the queries of the business unit you are logged in to; Show all business units (remembered) lists every one.' },
-      { title: 'Query Studio 2 runs', since: '2.0.3', how: 'Settings > Running queries > Save Query Studio 2 runs', detail: 'Queries run in the new Query Studio 2 are saved like Query Studio runs. On by default since 2.0.10; turn it off in Settings.' },
+      { title: 'Starter queries', since: '2.0.24', how: 'Queries > Starter queries', detail: 'Twenty ready-made queries over the data views (sends and engagement, bounces, unsubscribes, journeys, lists), each with what it is for. Search, then Open in Run Query or Copy.' },
+      { title: 'Query Studio 2 runs', since: '2.0.3', how: 'Settings > Running queries > Save Query Studio runs', detail: 'Queries run in the new Query Studio 2 are saved like Query Studio runs. On by default; Chrome asks for your OK once (Home and Run Query offer it), and Settings turns it off.' },
       { title: 'Automatic capture from Query Studio', how: 'Automatic', detail: 'Every query you run in Query Studio is saved, named with the date and time, with the business unit you were in. New captures appear without a reload.' },
       { title: 'Search and filters', detail: 'Search names, SQL and business unit names; bu:<name or MID> filters by business unit. Browse by Today, Yesterday, This Week and so on in the sidebar, filter by business unit, or show only favourites.' },
       { title: 'Quick preview', how: 'Click a card', detail: 'See the full SQL, copy it, share it (a link valid for 24 hours), or open it in Run Query or the Query Builder.' },
@@ -50,7 +58,7 @@ export const FEATURE_GROUPS = [
     items: [
       { title: 'Save as query activity', since: '2.0.12', how: 'The save-to-SFMC button in a panel', detail: 'Name a Query Activity, pick its folder, write to a new data extension (name and folder; fields from the query) or an existing one, and choose Overwrite, Update or Append. Review, then create. Nothing is run or scheduled. Since 2.0.14 the review checks the target first: required fields the query leaves out, columns with no field (dropped silently), text going into Number or Date fields, values longer than a field, Update without a primary key, a query that reads its own target, and keys a join can return twice.' },
       { title: 'Why did the run fail?', since: '2.0.14', detail: 'A failed run explains SFMC\'s error: the likely cause and the fix (dates from text, division by zero, overflow, duplicate keys, LEFT with CHARINDEX, and more). When SFMC gives no reason, it points at the parts of the SQL that usually fail a run.' },
-      { title: 'Fix all', since: '2.0.14', how: 'The wand button in a panel', detail: 'Applies every one-click fix the SQL checks offer, in one step you can undo. Fixes that change the result (such as adding a date filter) are left to you.' },
+      { title: 'Fix all', since: '2.0.14', how: 'Edit > Fix all in a panel', detail: 'Applies every one-click fix the SQL checks offer, in one step you can undo. Fixes that change the result (such as adding a date filter) are left to you.' },
       { title: 'Stale results', since: '2.0.14', detail: 'When you edit the SQL after a run, the results are greyed with a note, so you do not export rows from an older query.' },
       { title: 'Save results to a data extension', since: '2.0.14', how: 'Save to data extension above the results', detail: 'Copies the rows loaded in the results into an existing data extension (Append, or Update by primary key) or a new one made from the query\'s columns.' },
       { title: 'Shared snippets', since: '2.0.14', how: 'The people button in a panel', detail: 'SQL your team shares, kept in a Toolkit_Shared_Snippets data extension in the business unit (created on first use). Insert one at the cursor, share the selection or the query, and delete your own.' },
@@ -60,14 +68,19 @@ export const FEATURE_GROUPS = [
       { title: 'Where the results went', since: '2.0.12', detail: 'After a run, the results data extension and the Query Activity are named under the summary, with links to SFMC and to Data Extensions.' },
       { title: 'Schema search', since: '2.0.11', how: 'The table button in a panel, or Cmd/Ctrl+Shift+S in the editor', detail: 'Search data extensions (this business unit, Shared and Synchronized) and data views by name, pick one and see its fields with type, length, primary key and required. Click a field to write it at the cursor (with the query\'s alias for that table), or insert the table name (ENT. for Shared) or all fields.' },
       { title: 'Run with the keyboard', since: '2.0.11', how: 'Cmd+Enter (Mac) or Ctrl+Enter in the editor', detail: 'Runs the query, or only the selected text when something is selected.' },
-      { title: 'Delete Toolkit runs', since: '2.0.3', how: 'Queries > Delete Toolkit runs (called Clean up SFMC before 2.0.16)', detail: 'Lists the data extensions and Query activities Run Query created (names starting SFMCQS_) and deletes the ones you tick, after asking. Nothing else is ever listed.' },
+      { title: 'Clean up Toolkit runs', since: '2.0.3', how: 'Settings > Clean up (Queries > Delete Toolkit runs before 2.0.19, Clean up SFMC before 2.0.16)', detail: 'Lists the data extensions and Query activities Run Query created (names starting SFMCQS_) and deletes the ones you tick, after asking. Nothing else is ever listed.' },
+      { title: 'Plain reads skip the Query Activity', since: '2.0.21', detail: 'A query that only reads one data extension (SELECT [TOP n] columns or * FROM one DE, no WHERE, JOIN, ORDER BY or grouping) reads its rows directly, in seconds, then loads the rest up to 50,000, instead of waiting for a Query Activity (feedback #1076). After a minute, a Query Activity run says why it can take long.' },
+      { title: 'Search the results', since: '2.0.21', how: 'Search rows box above the results', detail: 'Finds the text in any column of the loaded rows; works with the column filters, and CSV, Excel and Markdown keep only the matching rows. Esc clears it.' },
+      { title: 'Delete old runs from SFMC', since: '2.0.21', how: 'Settings > Running queries', detail: 'On by default (feedback #1081). Once a day, runs you made in this browser more than 7 days ago (or the days you set) lose their data extension and Query Activity in SFMC; the run stays in the query\'s history with its SQL, marked Cleaned up from SFMC.' },
       { title: 'Data retention on new data extensions', since: '2.0.3', how: 'Settings > Running queries', detail: 'Off by default. Switched on, SFMC deletes each row of a new Run Query data extension after the number of days you set.' },
+      { title: 'Excel download', how: 'Excel above the results', detail: 'The SQL on the first sheet, one line per row, and the rows shown on the second (after search, filters and sorting).' },
       { title: 'Export with no rows', since: '2.0.3', detail: 'When a query returns nothing, Copy for AI and MD still give the SQL and the columns, and CSV gives the header.' },
       {
         title: 'Up to 6 queries side by side',
         how: 'Layout buttons 1×1, 1×2, 2×2, 2×3 and + Panel',
         detail: 'Each panel has its own editor, validation, run and history, and panels run independently. Drag the borders to resize, or expand one panel to fill the page while the others keep running. Your panels reopen when you come back; Start fresh begins with one empty panel. Each browser tab keeps its own panels.',
       },
+      { title: 'Open with last panels or empty', since: '2.0.25', how: 'Settings > Running queries > When Run Query opens, show', detail: 'Run Query opens with your last panels or with one empty panel. By default it learns from what you do first after it opens (Start fresh, or running the query shown) and switches when you mostly start fresh, with a notice; Reopen last panels brings the old ones back. Start fresh is the first button in the toolbar.' },
       {
         title: 'Autosave',
         detail: 'SQL is saved half a second after you stop typing, and every non-empty panel appears in the saved queries list.',
@@ -141,7 +154,7 @@ export const FEATURE_GROUPS = [
       {
         title: 'SFMC checks as you type',
         how: 'Underlines and gutter markers; hover to read them',
-        detail: 'About 40 rules catch what SFMC rejects or handles badly: more than one statement, variables, temp tables, WITH, a computed column without an alias, duplicate column names, ORDER BY in a subquery without TOP, = NULL, NOT IN with a subquery, a tracking data view without a date filter, functions SFMC does not support, and more. Each message shows its rule code (QS001 and so on). SELECT * is allowed.',
+        detail: '66 rules catch what SFMC rejects or handles badly: more than one statement, variables, temp tables, WITH, a computed column without an alias, duplicate column names, ORDER BY in a subquery without TOP, = NULL, NOT IN with a subquery, a tracking data view without a date filter, functions SFMC does not support, and more. Each message shows its rule code (QS001 and so on). SELECT * is allowed.',
       },
       {
         title: 'One-click fixes',
@@ -200,9 +213,9 @@ export const FEATURE_GROUPS = [
         detail: 'Tables as cards on a canvas you can zoom and pan, like Diagramforce. Tick fields for the output on the cards, drag from a field to a field on another card to join them (a table can join any earlier one), and click a join\'s label to change its type or conditions. Auto layout arranges the cards along the joins; Fit, the minimap and a filter link per field help on big queries. The crown makes a card the FROM table. List and Visual show the same query.',
       },
       { title: 'From SQL', since: '2.0.14', how: 'From SQL in the toolbar (paste, or since 2.0.15 pick a Query Activity or a saved query), Open in Query Builder in Run Query or a saved query, or Apply to builder after editing the SQL', detail: 'Paste a SELECT and it opens as tables and joins: data extensions are looked up in SFMC (a table that is not found gets a grey card with the fields the query uses), aliases, columns, AS names, filters (with AND/OR groups), GROUP BY, HAVING, ORDER BY, DISTINCT and TOP are kept. Expressions the builder cannot model (CASE, functions, BETWEEN, subqueries in WHERE) are kept as written. Comments and formatting are not kept; a note lists anything to check.' },
-      { title: 'Subqueries and UNION', since: '2.0.14', how: 'Subquery on the canvas; + UNION or + SELECT in the toolbar', detail: 'A SELECT in FROM is a dashed card with its columns as fields (edit its SQL with the pencil). UNION, UNION ALL, EXCEPT and INTERSECT give one tab per SELECT.' },
+      { title: 'Subqueries and UNION', since: '2.0.14', how: 'New > Subquery or New > Another SELECT (UNION) in the toolbar; + SELECT in the tab bar once there are two', detail: 'A SELECT in FROM is a dashed card with its columns as fields (edit its SQL with the pencil). UNION, UNION ALL, EXCEPT and INTERSECT give one tab per SELECT.' },
       { title: 'Output columns', since: '2.0.14', how: 'Step 2 in List mode, or Filters & options in Visual mode', detail: 'Put the output columns in order and give them names (AS).' },
-      { title: 'Open in Diagramforce', since: '2.0.14', how: 'Diagramforce in the toolbar, or the share button in Run Query', detail: 'Opens the query as a diagram on diagramforce.com (Mateusz Dabrowski\'s free diagram editor): the data model (tables with the fields used, or all fields, and join lines) or the lineage (which source fields feed each output column). Only table and field names are sent, never data.' },
+      { title: 'Open in Diagramforce', since: '2.0.14', how: 'Diagramforce in the toolbar, or the share button in Run Query', detail: 'Opens the query as a diagram on diagramforce.com (Mateusz Dąbrowski\'s free diagram editor): the data model (tables with the fields used, or all fields, and join lines) or the lineage (which source fields feed each output column). Only table and field names are sent, never data.' },
       {
         title: 'Generated SQL',
         detail: 'Shown in a panel you can dock right or bottom, or hide, and edit by hand. Copy it, Save it to Saved queries (it reopens in the Builder), or send it to Run Query. Your work is saved automatically, and the query you were building reopens; New query starts another.',
@@ -230,6 +243,8 @@ export const FEATURE_GROUPS = [
       { title: 'Data extensions on activity cards', since: '2.0.3', how: 'View or SFMC next to a target or result', detail: 'View finds the data extension in Data Extensions; SFMC opens it in Contact Builder.' },
       { title: 'Run this query', since: '2.0.3', how: 'On a SQL Query activity', detail: 'Run in Toolkit opens the SQL in Run Query (results go to a new data extension). Run activity in SFMC starts the Query activity itself, after asking, and says when it has finished; it writes to its own target data extension.' },
       { title: 'Load more automations', since: '2.0.3', detail: 'Works when SFMC repeats the first page instead of sending the next.' },
+      { title: 'Import results', since: '2.0.23', how: 'Automation > Import results', detail: 'Every import run of the last 7, 30 or 90 days with the import\'s name, status, start, duration and rows total, successful, duplicated and in error. Runs with errors or a status other than Completed are marked; Only those with problems; Download.' },
+      { title: 'Recent runs of an import', since: '2.0.23', how: 'Show the last 5 runs on an Import File activity card', detail: 'The last 5 runs of that import from the last 90 days, with status and row counts.' },
     ],
   },
   {
@@ -237,7 +252,7 @@ export const FEATURE_GROUPS = [
     title: 'Automation Templates',
     intro: 'Automation > Templates. The Toolkit creates the data extensions, Query activities and automation; it never schedules or runs them.',
     items: [
-      { title: 'Orphan contacts', since: '2.0.3', detail: 'After Mateusz Dabrowski\'s Contact Deletion article: collects contacts whose Salesforce record is gone (Leads and Users no longer synced, Contacts deleted in CRM) into a sendable Contact Deletion Pending data extension, with an optional archive of hashed emails. Shows how to make the All Contacts mobile list it reads, and how to delete the contacts in Contact Builder.' },
+      { title: 'Orphan contacts', since: '2.0.3', detail: 'After Mateusz Dąbrowski\'s Contact Deletion article: collects contacts whose Salesforce record is gone (Leads and Users no longer synced, Contacts deleted in CRM) into a sendable Contact Deletion Pending data extension, with an optional archive of hashed emails. Shows how to make the All Contacts mobile list it reads, and how to delete the contacts in Contact Builder.' },
       { title: 'Unengaged subscribers', since: '2.0.5', detail: 'Subscribers sent email in the last N days who neither opened nor clicked (with a minimum number of sends), in a sendable data extension for re-engagement or suppression.' },
       { title: 'Held and bouncing subscribers', since: '2.0.5', detail: 'Subscribers marked Held or Bounced, and anyone with a recent hard bounce, with bounce count, last bounce date and reason.' },
       { title: 'Automation run log', since: '2.0.5', detail: 'Every automation run and every activity run, with status and error details, copied daily so they are kept beyond six months.' },
@@ -254,9 +269,9 @@ export const FEATURE_GROUPS = [
     intro: 'Automation > Activities.',
     items: [
       { title: 'Filters on every stack', since: '2.0.3', detail: 'Filter activities load where SFMC refuses to sort them.' },
-      { title: 'Activities by type', detail: 'Query, Script, Import, Data Extract, File Transfer and Filter. Search by name, list all (newest first), or Fetch all to load every one (up to 2,000).' },
+      { title: 'Activities by type', detail: 'Query, Script, Import, Data Extract, File Transfer and Filter. Search by name, or search with an empty box to list them all (newest first, 50 at a time).' },
       { title: 'Details for each', detail: 'The same details as in an automation, with All fields to show every property. Filters can load their filter definitions.' },
-      { title: 'Run once', since: '2.0.13', how: 'Run once on a Data Extract, Import, File Transfer or Script card', detail: 'Starts the activity in SFMC after a confirm, the same as when its automation runs it. Checked for Data Extracts; Imports, File Transfers and Scripts use the same request and show SFMC\'s message if it is refused. SQL Query activities keep Run this query.' },
+      { title: 'Run once', since: '2.0.13', how: 'Run once on a Data Extract, Import or Script card', detail: 'Starts the activity in SFMC after a confirm, the same as when its automation runs it. Checked for Data Extracts; Imports and Scripts use the same request and show SFMC\'s message if it is refused. File Transfers cannot be started this way (SFMC has no start request for them). SQL Query activities keep Run this query.' },
     ],
   },
   {
@@ -268,7 +283,7 @@ export const FEATURE_GROUPS = [
       { title: 'Icons', since: '2.0.12', detail: 'Statuses (running, scheduled, paused, stopped, error, complete) and activity types (Query, Script, Import, Extract, File Transfer, Send Email, Verification, Filter, Wait) have icons.' },
       { title: 'Progress bars', since: '2.0.12', detail: 'Long loads show a bar instead of text: Load all rows, row counts and folders, Where used steps, storage, overviews, Create DE, templates.' },
       { title: 'Sort and filter tables', since: '2.0.12', how: 'Click a column header; Filters above the table', detail: 'Automations, Journeys, Data Extensions and CloudPages: click a header to sort ascending, again for descending, a third time to go back (remembered per table). Dates sort as dates, numbers as numbers. Filters adds a box per column; the table says how many of the loaded rows are shown, and Select all ticks only those. Both work on the rows loaded so far.' },
-      { title: 'Salesforce blue', since: '2.0.12', detail: 'Buttons, links and highlights use Salesforce blue, rgb(0, 112, 210), with a lighter blue in dark mode.' },
+      { title: 'Teal and grey', since: '2.0.19', detail: 'Buttons, links and highlights use a teal accent with grey neutrals, rounder cards and pill buttons, in light and dark mode.' },
     ],
   },
   {
@@ -276,10 +291,10 @@ export const FEATURE_GROUPS = [
     title: 'Saved Activities',
     intro: 'Automation > Saved Activities. Turn saving on or off, and set how many versions to keep, in Settings.',
     items: [
-      { title: 'Not seeing your saves?', since: '2.0.12', how: 'Below the list on Saved Activities', detail: 'The last 25 requests that write from Automation Studio in this browser session, with method, URL (query values removed), status, whether it was recognised as a save and the names of the body fields (never their values). Copy them and send them with Feedback if a save was missed. Path words such as validate are no longer taken for an activity, and records made that way are removed.' },
       { title: 'Query and Script versions', since: '2.0.12', how: 'Automatic', detail: 'Each time you save a SQL Query or Script activity in Automation Studio, the version from before your edit and the saved one are kept, with the name, target data extension and update type.' },
       { title: 'Compare, copy, run', since: '2.0.12', how: 'Click an activity', detail: 'Pick a version to see its SQL or script, Changes to see it next to the version before, Copy, or Open in Run Query.' },
       { title: 'Restore a version', since: '2.0.12', how: 'Restore this version, then confirm', detail: 'Writes the SQL or script of that version back to the activity in Automation Studio. Nothing is run.' },
+      { title: 'Restore by myself', since: '2.0.20', how: 'Restore by myself on a version', detail: 'The PATCH request that puts the version back (the JSON body, a cURL command and the token call), to send with your own installed package. Also on Saved Emails and Saved CloudPages.' },
       { title: 'Versions on activity cards', since: '2.0.12', detail: 'Query and Script cards in Automations and Activities link to their saved versions.' },
     ],
   },
@@ -288,7 +303,7 @@ export const FEATURE_GROUPS = [
     title: 'Data Extensions',
     intro: 'Data > Data Extensions.',
     items: [
-      { title: 'Preview data', since: '2.0.12', how: 'Preview data on a data extension, or above its fields', detail: 'Reads the rows straight from SFMC (no query activity, no results data extension): 50 at a time, or Load all up to 50,000 with Stop, and (since 2.0.13) Refresh to read them again (filters, sort and hidden columns stay). Sort by a column header, filter per column, hide columns, tick rows (Shift for a range) to copy them with the header or download only those (2.0.13); download CSV, Excel or Markdown, or copy for AI. Shared data extensions may only be readable from the business unit that owns them.' },
+      { title: 'Preview data', since: '2.0.12', how: 'Preview data on a data extension, or above its fields. Since 2.0.23 it opens as its own page (Ctrl or middle click, or Open in a new tab, for a separate tab)', detail: 'Reads the rows straight from SFMC (no query activity, no results data extension): 50 at a time, or Load 50k rows (up to 50,000) with Stop, Load last N rows (reads the row count, then the end of the data extension; 2.0.23), and (since 2.0.13) Refresh to read them again (filters, sort and hidden columns stay). Sort by a column header, filter per column, hide columns, tick rows (Shift for a range) to copy them with the header or download only those (2.0.13); download CSV, Excel or Markdown, or copy for AI. Shared data extensions may only be readable from the business unit that owns them.' },
       { title: 'Column values and duplicates', since: '2.0.17', how: 'The chart icon next to a column name in Preview data or Run Query results', detail: 'Each distinct value with how many rows have it, most common first, with blanks and repeats counted. Tick values to keep only those rows, or Duplicates only to keep rows whose value is on more than one row; other columns count only the rows left. Copy the values with their counts. Counts cover the rows loaded; on Preview data, Distinct values in SFMC and Duplicates in SFMC open Run Query with a GROUP BY over the whole data extension.' },
       { title: 'Find data extensions', detail: 'Search by name, or any part of it ("120" finds Loyalty_120D_Snapshot; names with spaces or dashes too) or list all, newest first, 50 at a time (Load 50 more for the next). SFMC on a row opens the data extension in Contact Builder. Data extensions under Shared Items and Synchronized Data Extensions are added as soon as they are found, tagged, in date order. Hide system DEs (such as QueryStudioResults) with one tick.' },
       { title: 'Search filters', since: '2.0.15', how: 'The list and ticks next to Search', detail: 'All sources, this business unit only, Shared only or Synchronized only (remembered; Shared or Synchronized only skips the local search), and Hide QueryStudioResults on its own.' },
@@ -312,6 +327,7 @@ export const FEATURE_GROUPS = [
       { title: 'Named anywhere in content', since: '2.0.8', detail: 'Emails, blocks and CloudPages that name a data extension outside Lookup and similar calls (WSProxy, a name kept in a variable, page text) show with Mentions the name.' },
       { title: 'Profiles', detail: 'Every sender profile, delivery profile or send classification used by journeys and Send Email activities, with what uses each one.' },
       { title: 'Process panel', detail: 'Each step of the scan with a progress bar. It keeps going when you close the panel or open another section (the top bar shows its progress), and what it loads is saved for each business unit: checks in the next 5 minutes, in any tab, use it as is, and later checks read only what changed since (Rescan reads everything again). Follow Where used on any result to check it in turn, and Back to return. Download as Markdown, Word, PDF or HTML.' },
+      { title: 'Map', since: '2.0.24', how: 'Map and List above the results of any Where used check', detail: 'The results as a flow chart, data flowing left to right, with what was checked in a blue ring: where the data comes from, every query, filter, import, extract, script, send, entry event, journey and piece of content that uses it, and the automations that run each activity in a band above (paused ones dashed). Data extensions show their lineage at 1, 2 or All levels; shared ENT. data extensions show as ghosts; long lists fold into a +N more box. Hover a box to light its links, click it for details, double-click a data extension or automation to check it in turn. The key filters the lines by kind; download the map as a PNG or SVG picture (also in the HTML and PDF downloads); fill the window, minimap.' },
       { title: 'Skip steps', since: '2.0.11', how: 'Tick boxes and Skip in the Process panel', detail: 'Untick a step to leave it out of this and later checks, or Skip the running one. Saved data from an earlier check is used where there is some; otherwise the step shows Skipped and its sections may be incomplete.' },
     ],
   },
@@ -323,6 +339,7 @@ export const FEATURE_GROUPS = [
       { title: 'From a sample', since: '2.0.12', how: 'Paste rows, or drop a file', detail: 'CSV, tab separated, semicolon or pipe separated text (the separator is detected), JSON (an array of objects), Parquet and Excel (first sheet). Only the first 1,000 rows (5 MB at most) are read.' },
       { title: 'Fields guessed for you', since: '2.0.12', detail: 'Each column becomes a field with a type guessed from its values: Number, Decimal (with its places), Date, Boolean, EmailAddress or Text with a length a little above the longest value. Numbers with leading zeros stay Text. Change any name, type, length, primary key, required or default value; add, remove and reorder fields.' },
       { title: 'Without a sample', since: '2.0.12', how: 'No sample: add fields by hand', detail: 'Start with one field and add the rest.' },
+      { title: 'Ask an AI', since: '2.0.22', how: 'Ask an AI, then Copy prompt for AI', detail: 'Describe the data extension and copy a prompt with SFMC\'s field rules into the AI assistant you use. Paste its JSON answer back: the name, fields (types, lengths, decimals, primary keys, required, defaults), sendable and retention settings and any example rows are filled in for you to check. The Toolkit sends nothing; the Paste rows box also reads such an answer.' },
       { title: 'Check the sample', since: '2.0.12', detail: 'The first rows are shown with your fields; values that would not fit (too long, not a number or date, a required value missing) are marked.' },
       { title: 'Settings', since: '2.0.12', detail: 'Name, external key, description, folder (the last one used is remembered per business unit), sendable with its relationship to Subscriber Key, testable, and data retention (individual records, all records, or all records and the data extension, after days, weeks, months or years, optionally reset on import).' },
       { title: 'Current date default', since: '2.0.13', how: 'Current date next to a Date field\'s default value', detail: 'The field gets the date and time each row is added, like Current date in Contact Builder.' },
@@ -341,16 +358,29 @@ export const FEATURE_GROUPS = [
     ],
   },
   {
+    id: 'recycle-bin',
+    title: 'Recycle bin',
+    intro: 'Data > Recycle bin, also linked from Data Extensions and Content > Emails. Read only: restore items in SFMC.',
+    items: [
+      { title: 'Deleted data extensions', since: '2.0.23', detail: 'What is in Contact Builder\'s Recycle Bin: name, original folder, when it was deleted and by whom, rows and fields, and how many of its 30 days are left to restore it. Those with 3 days or less stand out. Open in Contact Builder to restore.' },
+      { title: 'Deleted Content Builder items', since: '2.0.23', detail: 'Deleted emails, images and files, blocks and other content, with a search and a filter by type; Include shared items adds deleted items shared with this business unit. SFMC gives no deletion date for content, so the page shows the last change before deletion. Restore in Content Builder.' },
+    ],
+  },
+  {
     id: 'journeys',
     title: 'Journeys',
-    intro: 'Journey > Journeys. Viewing a journey never changes it.',
+    intro: 'Journey > Journeys. Viewing a journey never changes it. The Toolkit reads journeys only, except Remove contacts from this journey, which you start and confirm.',
     items: [
       { title: 'Watch journeys', since: '2.0.9', how: 'Watch on a journey, or tick journeys in the list, then Watch', detail: 'Be told when a journey is paused or stopped, published or resumed, or (if you choose) gets a new version. A watch follows the journey through new versions.' },
+      { title: 'Email results', since: '2.0.24', how: 'A journey > Email results', detail: 'All-time sent, delivered, unique opens and clicks (with rates), bounces, opt-outs and errors for each email step of the version shown, from the triggered send behind it.' },
       { title: 'Journey overview', since: '2.0.6', how: 'Journey > Journey overview', detail: 'Journeys counted by status, and which live journeys send email, SMS, push or WhatsApp, read from their definitions.' },
       { title: 'Find a journey', detail: 'Search by name or description, or list all, most recently changed first; filter by status. Shows status, version and dates.' },
       { title: 'The journey canvas', how: 'View on a journey', detail: 'The journey drawn like Journey Builder: entry, every step and every path, with the path names on the arrows. Switch between Horizontal and Vertical; the choice is remembered.' },
       { title: 'What each step does', how: 'Click a step', detail: 'Emails show their subject, preheader and a preview from Content Builder; waits their duration or date; decision and random splits each path with its criteria or share; every step all of its settings.' },
       { title: 'Download the journey', detail: 'Every step with its settings, goals and exit criteria, as Markdown, Word, PDF or HTML. Since 2.0.16 HTML and PDF include the journey canvas.' },
+      { title: 'Is a contact in this journey?', since: '2.0.23', how: 'On a journey\'s page', detail: 'Check up to 25 Contact Keys against that journey only, in any version: whether each is in it now, which version, the last step and its status, and when they entered, with a link to Contact journeys for the full path. Nothing is read until you press Check.' },
+      { title: 'Remove contacts from this journey', since: '2.0.23', how: 'Remove contacts from this journey on a journey\'s page', detail: 'The one feature that changes journey data in SFMC. Paste Contact Keys, load a CSV or text file and pick the column, or read a data extension column (up to 50,000; trimmed and de-duplicated), choose all versions or some, review the journey, versions and the first keys, then type the number of contacts to confirm. Journey Builder gets them 50 at a time; Stop works between batches. Each contact shows Queued, Exited, Not in this journey or Error with SFMC\'s message; Check status again and CSV download. SFMC removes contacts some time after the request, not at once. Admins can hide it (policy disableJourneyWrites).' },
+      { title: 'Contact paths', since: '2.0.23', how: 'Contact paths on a journey\'s page', detail: 'Pick the last 1, 7 or 30 days or your own dates and press Show paths: the canvas shows how many contacts reached each activity and took each route (thicker lines carry more), with failures and exits, from up to 5,000 rows of Journey Builder\'s history. Clear removes it. Only this journey\'s history is searched; if Journey Builder will not filter it by this journey, nothing is read and it offers email send counts per activity from the data views instead.' },
     ],
   },
   {
@@ -364,9 +394,18 @@ export const FEATURE_GROUPS = [
     ],
   },
   {
+    id: 'data-model',
+    title: 'Data model',
+    intro: 'Contacts > Data model. Read only: change it in Data Designer.',
+    items: [
+      { title: 'Attribute groups and their data extensions', since: '2.0.23', detail: 'Contact Builder\'s Data Designer as a list: each attribute group with its attribute sets (data extensions), whether each is root or sendable, and how each links to the others (the fields and one-to-one or one-to-many). Sets in no group are listed apart.' },
+      { title: 'Diagram', since: '2.0.23', how: 'Diagram', detail: 'Each group drawn as boxes and arrows with the cardinality of each link; also in the HTML and PDF downloads.' },
+    ],
+  },
+  {
     id: 'contact-journeys',
     title: 'Contact journeys',
-    intro: 'Journey > Contact journeys. Read-only.',
+    intro: 'Journey > Contact journeys (under Contacts before 2.0.23). Read-only, except Remove from this journey next to a journey the contact is in now, which opens the same review and confirmation as the journey page. Also opens from a journey\'s page for one contact within that journey.',
     items: [
       { title: 'One contact across journeys', since: '2.0.18', how: 'Enter a Contact Key, then Find', detail: 'The journeys the contact is in now, and every journey it went through in the last 7, 30 or 90 days, across all journeys or within one you pick.' },
       { title: 'The path it took', since: '2.0.18', how: 'Open a journey in the results', detail: 'Each step in order with its time, status and any error, and the same path outlined on the journey canvas with step numbers; steps it did not reach are dimmed.' },
@@ -376,10 +415,53 @@ export const FEATURE_GROUPS = [
   {
     id: 'contacts',
     title: 'Contacts',
-    intro: 'Data > Contacts. Reads Contact Builder; changes nothing.',
+    intro: 'Contacts > Contacts. Reads Contact Builder; changes nothing.',
     items: [
       { title: 'Contact count', since: '2.0.8', detail: 'How many contacts the account has in Contact Builder.' },
       { title: 'Find a contact', since: '2.0.8', how: 'Enter a Contact Key, then Search', detail: 'The contact\'s ID, dates and the attribute values Contact Builder returns.' },
+    ],
+  },
+  {
+    id: 'publication-lists',
+    title: 'Publication Lists',
+    intro: 'Contacts > Publication Lists.',
+    items: [
+      { title: 'Subscribers per list by status', since: '2.0.21', detail: 'Every list in the business unit with its Active, Unsubscribed, Held and Bounced subscribers and the total, counted by a query on the _ListSubscribers data view (feedback #1080). Sort, filter and download like any results table.' },
+      { title: 'Runs in the background', since: '2.0.21', how: 'Refresh', detail: 'SFMC runs the count as a Query Activity, which can take minutes: leave the page and the Toolkit says when the counts are ready, even after a reload. One data extension and Query Activity per business unit are reused (SFMCQS_publist_...); the counts stay in that data extension.' },
+    ],
+  },
+  {
+    id: 'subscriber-lookup',
+    title: 'Subscriber lookup',
+    intro: 'Contacts > Subscriber lookup. Read only: nothing is changed in SFMC.',
+    items: [
+      { title: 'Why is this person not getting email?', since: '2.0.23', how: 'Enter a subscriber key or email address, then Look up', detail: 'A plain summary of what stops sends to this subscriber: unsubscribed or held at All Subscribers, unsubscribed from a list, recent hard bounces, or not found in this business unit.' },
+      { title: 'One card per source', since: '2.0.23', detail: 'All Subscribers status, dates and email type (profile attributes are not shown); status on each list; bounces with the SMTP code and reason; unsubscribe events; the latest 20 sends with a link to each send. Several subscribers with the same email address can be picked one by one. Download as usual. SFMC keeps tracking events for about 6 months.' },
+      { title: 'Every business unit', since: '2.0.24', how: 'Check every business unit, after a lookup', detail: 'The same person in each business unit your login can see, with their status in each (Active in 30, Unsubscribed in 3), by key or email address.' },
+    ],
+  },
+  {
+    id: 'suppression-lists',
+    title: 'Suppression lists',
+    intro: 'Contacts > Suppression lists. Read only: nothing is changed in SFMC.',
+    items: [
+      { title: 'Suppression lists and where they apply', since: '2.0.23', detail: 'Every suppression list with the number of addresses on it and where it applies: the whole enterprise, the business unit, a send classification, a sender profile, a publication list or one send. Lists from every business unit on request, a filter for lists not set to apply anywhere, and Download as usual. Whether one address is on a list is not shown: SFMC has no documented way to read it.' },
+    ],
+  },
+  {
+    id: 'sms-subscriptions',
+    title: 'SMS subscriptions',
+    intro: 'Contacts > SMS subscriptions. Needs MobileConnect. Read only.',
+    items: [
+      { title: 'Why did this number not get the SMS?', since: '2.0.23', how: 'Paste up to 500 mobile numbers (country code first) or subscriber keys, then Look up', detail: 'The short codes and keywords each number is opted in to or out of, with dates, and the entries SFMC has no subscription for. Without MobileConnect a note says so. The numbers are not stored or logged.' },
+    ],
+  },
+  {
+    id: 'contact-deletions',
+    title: 'Contact deletions',
+    intro: 'Contacts > Contact deletions. Read only: deletions are started in Contact Builder.',
+    items: [
+      { title: 'Delete operations', since: '2.0.23', detail: 'Every contact delete operation SFMC has, with its status, dates and counts, the raw record, and the status of one operation by its ID. When the account may read it, SFMC\'s deletion summary too; otherwise a note says the permission is missing.' },
     ],
   },
   {
@@ -388,9 +470,27 @@ export const FEATURE_GROUPS = [
     intro: 'Data > Email validation. Uses SFMC\'s email validation API, one call per address; sends nothing to anyone.',
     items: [
       { title: 'Checks', since: '2.0.18', detail: 'Syntax, mail server (MX record) and List Detective (SFMC\'s list of known bad, role and spam-trap addresses); pick which to run.' },
-      { title: 'One address or a list', since: '2.0.18', detail: 'Type one address, or paste or load up to 5,000. Results show valid or not, the reason and SFMC\'s answer, with a CSV download.' },
+      { title: 'One address or a list', since: '2.0.18', how: 'Email addresses tab', detail: 'Type one address, or paste or load up to 5,000 (one tab for both since 2.0.21; Ctrl+Enter runs it). Results show valid or not, the reason and SFMC\'s answer, with a CSV download.' },
       { title: 'Contacts', since: '2.0.18', how: 'Contacts tab', detail: 'Enter Contact Keys; every email address Contact Builder has for each contact is checked.' },
       { title: 'A data extension', since: '2.0.18', how: 'Data extension tab', detail: 'Pick a data extension and its email field (up to 50,000 rows). Results go into three fields you pick in that data extension (isValidEmail, invalidReason, APIresponse; rows matched by primary key), or into a new data extension with the keys, the email and those three fields.' },
+      { title: 'Pick the data extension on the page', since: '2.0.21', how: 'Data extension tab', detail: 'Folders and search of sendable data extensions, with the picked one\'s rows, sendable relationship, retention, key, folder, dates and fields beside it. A new results data extension goes in the same folder by default, shown open in the folder tree.' },
+      { title: 'A copy of the data extension', since: '2.0.23', how: 'Data extension tab > A copy of <DE> with the results added', detail: 'The new data extension keeps every field, the sendable setting and the send relationship of the original, gets every row, and adds isValidEmail, invalidReason and APIresponse, so it can be used for sending or filtering. A clashing field name gets _2, and the page says so.' },
+      { title: 'Summary by category', since: '2.0.23', detail: 'How many addresses are valid, not valid (by the check that failed) and not checked. Click a line to see only those results; copy or download the counts.' },
+      { title: 'Runs in the background', since: '2.0.23', detail: 'A run keeps going while you use other Toolkit pages in the same tab. When it ends you get a notice with a link back to the results (and a Chrome notification if notifications are allowed). Activity history (from the bell) lists every task with its status and progress. Closing the tab stops a running task.' },
+    ],
+  },
+  {
+    id: 'content-emails',
+    title: 'Emails',
+    intro: 'Content > Emails. Read only: nothing in SFMC changes.',
+    items: [
+      { title: 'Browse and search emails', since: '2.0.20', detail: 'Content Builder folders on the left; open a folder to list its emails, or search by name, subject line or customer key in the open folder or in all folders.' },
+      { title: 'See an email', since: '2.0.20', how: 'Pick an email', detail: 'Preview (slots and blocks filled in, scripts off), the text version and the HTML code, with the subject line and preheader.' },
+      { title: 'Checks', since: '2.0.24', how: 'Checks, next to Preview, Text and Code', detail: 'What to fix before a send, checked here from the email\'s code: unsubscribe link, postal address, subject line and preheader length, text version, image alt text and sources, links, phone width and the HTML size Gmail clips at. AMPscript-built content is pointed out, not judged.' },
+      { title: 'Dark, images off and mobile previews', since: '2.0.24', how: 'Normal, Dark, Images off, Mobile above the preview', detail: 'Dark inverts like phone mail apps and applies the email\'s own dark styles; Images off shows each image as a box with its alt text; Mobile shows it 375 pixels wide.' },
+      { title: 'Preview with data', since: '2.0.20', how: 'Preview with data > From a data extension', detail: 'Choose a data extension from its folders and one of its first 50 rows in a dialog; SFMC renders the email for that row (AMPscript included) straight away, subject line and preheader too, and again when you pick another row.' },
+      { title: 'Type values', since: '2.0.20', how: 'Preview with data > Type values', detail: 'The attributes the email uses (%%Field%%, AttributeValue and [Field] in AMPscript, from the subject line, preheader, HTML and text) each get a box; the preview fills them in as you type.' },
+      { title: 'Saved versions', since: '2.0.20', how: 'Saved versions tab', detail: 'The versions the Toolkit kept of each email (formerly Saved Emails).' },
     ],
   },
   {
@@ -398,10 +498,37 @@ export const FEATURE_GROUPS = [
     title: 'CloudPages',
     intro: 'Content > CloudPages.',
     items: [
-      { title: 'Find CloudPages', detail: 'Search by name, content or key, or list all. Hide unpublished or system pages.' },
+      { title: 'Find CloudPages', detail: 'Search by name, content or key, or list all, or open a folder on the left (since 2.0.20). Hide unpublished or system pages. Saved versions (formerly Saved CloudPages) is a tab.' },
       { title: 'View a CloudPage', since: '2.0.16', how: 'View on a CloudPage', detail: 'Preview (the page with scripts off), Source (its HTML: copy or download) and Raw JSON (the record as SFMC returns it). Code resources show their code instead of a preview.' },
       { title: 'URLs and folders', detail: 'Get each page\'s public URL and folder path, one by one or for every listed page.' },
       { title: 'Excel export', detail: 'Name, key, type, status, asset ID, URL and dates, with folder paths if you want them.' },
+    ],
+  },
+  {
+    id: 'content-changes',
+    title: 'Changes',
+    intro: 'Content > Changes. Read only: nothing in SFMC changes.',
+    items: [
+      { title: 'What changed, and who changed it', since: '2.0.23', how: 'Pick a period, then Find changes', detail: 'What was created or modified in Content Builder, Automation Studio and Journey Builder in the last day, 7, 30 or 90 days, or since a date. Filter by the person who made the change (name or email, or pick from the people found) and open emails, CloudPages, automations and journeys from the list. Download as CSV or the usual formats. Journeys name people by user ID only.' },
+    ],
+  },
+  {
+    id: 'content-cleanup',
+    title: 'Clean-up report',
+    intro: 'Content > Clean-up report. Read only: delete or move items in Content Builder.',
+    items: [
+      { title: 'What could be tidied in Content Builder', since: '2.0.23', how: 'Read Content Builder', detail: 'Reads up to 10,000 Content Builder items (with a progress bar and Stop) and shows: how many there are of each asset type with their total file size; the 100 largest images and files; templates and content blocks not modified in 6 to 36 months (12 by default); items of the same kind with the same name; and names ending in "copy". Each item links to Content Builder; emails and content blocks open Where used. Download as usual.' },
+      { title: 'Used by, for content blocks only', since: '2.0.23', how: 'Not modified > Add Used by from Where used', detail: 'How many emails, templates, blocks and CloudPages name each old content block or place it in a slot, from the Where used data. The page never says an item is unused: SFMC has no way to ask where an image, file or template is used.' },
+    ],
+  },
+  {
+    id: 'saved-cloudpages',
+    title: 'CloudPage versions',
+    intro: 'Content > CloudPages, Saved versions tab. Turn saving on or off in Settings > Emails and CloudPages.',
+    items: [
+      { title: 'Every CloudPage save is kept', since: '2.0.20', how: 'Automatic', detail: 'Each save of a landing page, web page or code resource becomes a version, the 10 newest per page, in this browser only. Preview a version (scripts off).' },
+      { title: 'Code and compare', since: '2.0.20', how: 'Code, or Compare with', detail: 'See the code of any version, or compare two versions: code side by side with changes marked, or the two previews next to each other. Saved Emails has the same.' },
+      { title: 'Revert or restore by myself', since: '2.0.20', how: 'An older version', detail: 'Revert puts the version back in CloudPages (publish it again to put it live). Restore by myself gives the request to send with your own API access instead.' },
     ],
   },
   {
@@ -410,8 +537,75 @@ export const FEATURE_GROUPS = [
     intro: 'Content > Saved Emails. Turn saving on or off in Settings.',
     items: [
       { title: 'Every Content Builder save is kept', how: 'Automatic', detail: 'Each save of an email becomes a version. Saves closer together than the time set in Settings count as one.' },
+      { title: 'Room for more emails', since: '2.0.23', how: 'Automatic', detail: 'Each version keeps its content once (it used to be kept three times), so about three times as many emails fit in Chrome\'s 10 MB. If storage is still full, Saved Emails says which save was not kept.' },
       { title: 'Preview and delete versions', how: 'Click an email', detail: 'Pick any version to preview it with its subject line, and delete versions you do not need.' },
       { title: 'Revert to an earlier version', how: 'Revert to this version, then confirm', detail: 'Writes that version back to Content Builder; reload the email there to see it. Emails saved before version history existed cannot be reverted.' },
+    ],
+  },
+  {
+    id: 'domains',
+    title: 'Domains',
+    intro: 'Setup > Domains: how this account sends mail and serves links, images and pages under your own domains.',
+    items: [
+      { title: 'Sender Authentication Package and Private Domains', since: '2.0.21', detail: 'Each authenticated sender domain with its status, whether it is sendable, and its custom domains (click, image, view, cloud).' },
+      { title: 'SPF, DKIM and DMARC explained', since: '2.0.21', how: 'Turn on DNS checks (Domains page or Settings)', detail: 'Reads each domain\'s public records: whether SPF authorizes Marketing Cloud and how many of its 10 DNS lookups it uses, the DMARC policy (or the parent domain\'s) with its alignment and reports, whether DKIM keys are published, and who hosts its DNS and receives replies. Check a DKIM key by its selector (s= from a sent email). Only domain names are sent, to Cloudflare\'s DNS resolver; off until you turn it on.' },
+      { title: 'From addresses at risk', since: '2.0.21', how: 'From addresses tab', detail: 'Verified From addresses by domain, and what that domain\'s DMARC does to mail sent from it through Marketing Cloud: covered by a SAP or Private Domain, passing through relaxed alignment, or likely refused or sent to spam.' },
+      { title: 'Custom domains and certificates', since: '2.0.21', how: 'Custom domains tab', detail: 'Every custom domain with its DNS and TLS status, days until its certificate expires, business units, SSL slots used, and (with DNS checks) whether its live CNAME still points to Marketing Cloud.' },
+      { title: 'What these mean', since: '2.0.21', how: 'What these mean tab, or Concepts', detail: 'Plain explanations of SAP, Private Domain, SPF, DKIM, DMARC, alignment and custom domains.' },
+    ],
+  },
+  {
+    id: 'installed-packages',
+    title: 'Installed Packages',
+    intro: 'Setup > Installed Packages.',
+    items: [
+      { title: 'Package secrets about to expire', since: '2.0.21', how: 'Automatic', detail: 'When an installed package\'s client secret expires within a week (or has expired), an alert shows at the top of every page and on Home. Dismiss (or the close button on Home) hides both until that secret\'s expiry changes or another secret starts expiring.' },
+      { title: 'All installed package secrets', since: '2.0.21', detail: 'Every installed package with when its client secret expires.' },
+      { title: 'API endpoints', since: '2.0.21', detail: 'This account\'s authentication, REST, SOAP and SFTP addresses and its tenant subdomain, each with Copy.' },
+      { title: 'Automation Studio activities you can use', since: '2.0.21', detail: 'Every activity type Automation Studio offers, whether you have access to it, and your permissions on it (create, run, delete and so on).' },
+    ],
+  },
+  {
+    id: 'users',
+    title: 'Users and roles',
+    intro: 'Setup > Users and roles. Read only.',
+    items: [
+      { title: 'Every user of the account', since: '2.0.23', detail: 'All users across business units: name, username, active, last login, named roles, API user, locked, default business unit. People and API users apart; Download.' },
+      { title: 'Users that need a look', since: '2.0.23', detail: 'Active people with no login for 90 days or more (or never) and locked users, and how many active users hold each role.' },
+    ],
+  },
+  {
+    id: 'business-units',
+    title: 'Business units',
+    intro: 'Setup > Business units. Read only.',
+    items: [
+      { title: 'Every business unit of the account', since: '2.0.23', detail: 'MID, name, parent, active or not, type and dates, children indented under their parent; Hide inactive; Download.' },
+      { title: 'Which business unit is MID x', since: '2.0.23', detail: 'Type a MID to see that business unit\'s name, status and path from the top.' },
+    ],
+  },
+  {
+    id: 'file-locations',
+    title: 'File locations',
+    intro: 'Setup > File locations. Read only.',
+    items: [
+      { title: 'Every file location', since: '2.0.23', detail: 'Enhanced FTP, external SFTP and FTP, and cloud storage locations with their type, path and URL, a search and the record from SFMC. Passwords and keys are never shown, even if SFMC sends them.' },
+      { title: 'Which activities use each location', since: '2.0.23', how: 'Find activities', detail: 'The Import, File Transfer and Data Extract activities that name each location, from the same lists Where used reads (saved data is shown at once), with links to Automation Studio. Where used on a location also shows the automations that run them.' },
+    ],
+  },
+  {
+    id: 'sending',
+    title: 'Sending',
+    intro: 'Read-only lookups of what SFMC sends.',
+    items: [
+      { title: 'Transactional messages', since: '2.0.23', how: 'Sending > Transactional messages', detail: 'Transactional Messaging API send definitions (email and SMS) with each active one\'s queue and the age of its oldest message, a definition\'s settings, a message\'s status by messageKey, and the emails that were not sent.' },
+      { title: 'Triggered sends', since: '2.0.23', how: 'Sending > Triggered sends', detail: 'Every triggered send definition with SFMC\'s counts (sent, queued, not sent, bounces, opens, clicks); queued messages and errors are marked.' },
+      { title: 'Sends', since: '2.0.23', how: 'Sending > Sends', detail: 'One send by JobID, or the sends of the last days, with targeted, sent, delivered, bounces, unique opens and clicks, unsubscribes and exclusions.' },
+      { title: 'Send details', since: '2.0.24', how: 'Details next to a JobID on Sending > Sends (opens by itself for a JobID search)', detail: 'The lists a send went to with each list\'s sent, delivered, opens, clicks, bounces and unsubscribes; the messages not sent and SFMC\'s reason; and who unsubscribed from it.' },
+      { title: 'Send problems', since: '2.0.24', how: 'Sending > Send problems', detail: 'Bounces of the last 24 hours, 7 or 30 days grouped by category and SMTP code with an example reason, the sends with the most bounces, messages not sent and why, triggered sends with a queue or errors, and imports with errors. Each card loads on its own; Download.' },
+      { title: 'Engagement events', since: '2.0.24', how: 'Sending > Engagement events', detail: 'Unsubscribes (from everything or one list), forwards to a friend, forward opt-ins and inbound SMS keywords of the last 24 hours, 7 or 30 days, with a bar per day; JobIDs open the send.' },
+      { title: 'Send settings', since: '2.0.23', how: 'Sending > Send settings', detail: 'Send classifications (Commercial or Transactional) with their sender profile, From name and address and delivery profile key, which triggered sends use each one, and sender profiles. Marks Transactional classifications used by marketing-sounding sends and sender profiles with no From address or a free mail domain.' },
+      { title: 'Event notifications', since: '2.0.23', how: 'Sending > Event notifications', detail: 'Event Notification Service callbacks and subscriptions in this business unit, every event type a subscription can ask for (and which ones are subscribed), and a sample CloudPage to use as a callback URL, with the verification steps.' },
+      { title: 'Changes to a journey', since: '2.0.23', how: 'A journey > Changes to this journey', detail: 'Journey Builder\'s audit log: who created, saved, published, stopped or deleted each version, and when.' },
     ],
   },
   {
@@ -421,7 +615,7 @@ export const FEATURE_GROUPS = [
       { title: 'Connection menu', how: 'The stack pill in the top bar', detail: 'Shows your stack, business unit and whether the app token is ready. App sessions lists Automation Studio, Data Extensions, Content Builder, CloudPages and Journey Builder; sessions start automatically when needed, and Connect starts one now. Pin a stack if the wrong one is picked.' },
       { title: 'Backup', how: 'Settings > Backup', detail: 'Export everything (queries with run history, email versions, workspaces, settings) as one file, or import one from Marketing Cloud Toolkit or SFMC Query Saver. Import never overwrites what is already here.' },
       { title: 'API console', how: 'Settings > Troubleshooting', detail: 'Shows every SFMC call and its response at the bottom of the window, to download or send with feedback when something fails.' },
-      { title: 'What is sent where', detail: 'Queries and emails are stored in your browser only. SFMC calls go straight from the extension to your SFMC account using your login; nothing is stored about your credentials. Shared links and feedback go to the extension\'s own Cloudflare workers, and anonymous usage events (such as a query run) go to Google Analytics.' },
+      { title: 'What is sent where', detail: 'Queries and emails are stored in your browser only. SFMC calls go straight from the extension to your SFMC account using your login; nothing is stored about your credentials. Shared links and feedback go to the extension\'s own Cloudflare workers, only when you send them and after showing what will be sent. There are no usage analytics.' },
     ],
   },
 ]
