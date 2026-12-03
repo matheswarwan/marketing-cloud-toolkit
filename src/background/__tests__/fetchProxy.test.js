@@ -24,6 +24,12 @@ describe('core (exacttarget.com)', () => {
     expect(call.headers['X-CSRF-Token']).toBeUndefined()
   })
 
+  it('never answers from the browser HTTP cache (feedback #1123)', async () => {
+    const sw = await loadSW({ loggedIn: ['s10'] })
+    await sw.send({ type: 'SFMC_FETCH', url: CORE, method: 'GET' })
+    expect(callsTo(sw, CORE)[0].cache).toBe('no-store')
+  })
+
   it('a POST sends the CSRF token captured from an earlier response', async () => {
     const sw = await loadSW({ loggedIn: ['s10'] })
     await sw.send({ type: 'SFMC_FETCH', url: CORE, method: 'GET' })

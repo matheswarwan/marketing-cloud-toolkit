@@ -70,6 +70,10 @@ async function send(url, method, body, headers) {
     method,
     credentials: 'include',
     redirect: 'manual',
+    // Feedback #1123: never answer from the browser's HTTP cache. Without this a GET
+    // that SFMC sends with Last-Modified and no Cache-Control can be reused, so Refresh
+    // showed a query's SQL from before it was edited. The Toolkit keeps its own copies.
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...headers },
   }
   if (body != null) opts.body = typeof body === 'string' ? body : JSON.stringify(body)

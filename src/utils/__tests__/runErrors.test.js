@@ -50,3 +50,12 @@ describe('attribute set names used as tables (feedback #1105)', () => {
     expect(attributeSetNames("Invalid object name 'Email Addresses'.")).toEqual(['Email Addresses'])
   })
 })
+
+describe('old style join error (feedback #1121)', () => {
+  it('explains the SFMC message', () => {
+    const msg = 'An error occurred while checking the query syntax. Errors: Old style JOIN (ANSI JOINs) syntax is not allowed. Please use standard syntax.'
+    const r = explainRunError(msg, 'SELECT a.x FROM a, b WHERE a.id = b.id')
+    expect(r.cause).toMatch(/commas in FROM/)
+    expect(r.fix).toMatch(/INNER JOIN/)
+  })
+})

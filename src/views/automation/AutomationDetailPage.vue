@@ -124,6 +124,12 @@ async function load(force = false) {
   const rec = await writeCache(autoKey, JSON.parse(JSON.stringify({ details: details.value, notifications: notifications.value, activities })))
   savedAt.value = rec.savedAt
 }
+// Feedback #1123: a toolbar button (it was a small link in the "Read from SFMC" note),
+// so edited SQL steps can be read again; it also reloads an open run history.
+function refresh() {
+  historyKey.value++
+  return load(true)
+}
 // Status only (one call): updates the stored copy and starts the running bar if it runs.
 const checking = ref(false)
 async function checkStatus() {
@@ -195,7 +201,6 @@ const summaryPrompt = (extra) => buildAiTaskPrompt('automation', { text: docText
       <span v-else-if="savedAt && details" class="flex items-center gap-1.5 text-xs text-muted-foreground" data-saved-note>
         Read from SFMC {{ savedAgo(savedAt) }}
         <button type="button" class="underline hover:text-foreground disabled:opacity-50" :disabled="checking" title="Ask SFMC for the status only (one call)" data-check-status @click="checkStatus">{{ checking ? 'Checking' : 'Check status' }}</button>
-        <button type="button" class="inline-flex items-center gap-0.5 underline hover:text-foreground" title="Read the automation and its activities again from SFMC" data-refresh @click="load(true)"><RefreshCw class="h-3 w-3" /> Refresh</button>
       </span>
       <div class="flex-1" />
       <template v-if="details">
@@ -204,6 +209,7 @@ const summaryPrompt = (extra) => buildAiTaskPrompt('automation', { text: docText
           <button class="text-xs px-2 py-0.5 rounded" :class="view === 'full' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent'" :aria-pressed="view === 'full'" @click="view = 'full'">Full view</button>
         </div>
         <label v-if="view === 'full'" class="flex items-center gap-1.5 text-xs text-muted-foreground"><input v-model="showAllFields" type="checkbox" /> All fields</label>
+        <button type="button" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border text-xs hover:bg-accent disabled:opacity-50" :disabled="loading || pending > 0" title="Read the automation and every activity (SQL, scripts, imports) again from SFMC" data-refresh @click="refresh"><RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading || pending > 0 }" /> Refresh</button>
         <button class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border text-xs hover:bg-accent" title="Data extensions, files and emails this automation touches" @click="usage.start(stack, { kind: 'automation', id: details.id || id, name: details.name })"><Network class="h-3.5 w-3.5" /> What it touches</button>
         <WatchButton :stack="stack" :items="[{ ...(details || {}), id }]" />
         <a :href="automationUrl(stack, details.id)" @click="openInSfmc($event, automationUrl(stack, details.id))" title="Open this automation in Automation Studio" target="_blank" rel="noopener" class="inline-flex items-center gap-1 h-8 px-2.5 rounded-md border border-border text-xs hover:bg-accent">Automation Studio <ExternalLink class="h-3 w-3" /></a>

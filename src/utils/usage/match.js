@@ -101,12 +101,33 @@ export function matchField(q, de, field) {
     }
     if (!reads) {
       const bare = new RegExp(`(?<![.\\w-])(?:\\[${f}\\]|${f}(?![\\w-]))(?!\\s*\\.)`, 'i')
-      if (bare.test(text)) reads = tables.length === 1 ? 'yes' : 'maybe'
+      // Names after AS are output columns (or table aliases, or CAST types), not reads: in
+      // `DE1.DateOfSent AS DateOfSent` the bare DateOfSent is the output name (live s10, #1106).
+      if (bare.test(text.replace(/\bAS\s+(?:\[[^\]]*\]|[\w-]+)/gi, ' '))) reads = tables.length === 1 ? 'yes' : 'maybe'
       else if (tables.length === 1 && /\bselect\s+(?:top\s+\d+\s+)?(?:distinct\s+)?\*/i.test(text)) reads = 'all'
     }
   }
   if (!writes && !reads) return null
   return { writes, reads }
+}
+
+/**
+ * Settles a 'maybe' from matchField (feedback #1106): an unqualified column in a query
+ * that reads several tables belongs to this DE when no other table of the query has a
+ * field of that name. `fieldsOf(table)` gives `{ name, ent }`'s field names, or null when
+ * the table could not be looked up (a CTE or derived table name, a missing DE). Returns
+ * 'yes' when settled, else 'maybe' with `why`: 'shared' (another table has the field too)
+ * or 'unknown' (a table could not be checked).
+ */
+export function settleUnqualified(q, de, field, fieldsOf) {
+  const others = tablesInSql(q.queryText).filter((t) => norm(t.name) !== norm(de.name))
+  let unknown = false
+  for (const t of others) {
+    const names = fieldsOf(t)
+    if (!names) { unknown = true; continue }
+    if (names.some((n) => norm(n) === norm(field))) return { reads: 'maybe', why: 'shared', table: t.name }
+  }
+  return unknown ? { reads: 'maybe', why: 'unknown' } : { reads: 'yes', why: 'only' }
 }
 
 // ── AMPscript and SSJS ────────────────────────────────────
