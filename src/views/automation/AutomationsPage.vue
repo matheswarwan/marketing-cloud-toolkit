@@ -38,6 +38,7 @@ const loadingMore = ref(false)
 const error = ref('')
 // Folder tree (feedback #1064): picking a folder lists its automations.
 const folder = ref(null)
+const listFolderId = ref(null) // the folder filter in use: null for none or the top folder (#1127)
 const folderLoad = computed(() => (stack.value ? automationFolderLoader(stack.value, 'automations') : null))
 watch(folder, () => search('open'))
 
@@ -47,7 +48,11 @@ async function search(mode = 'search') {
   loading.value = true
   error.value = ''
   try {
-    const params = { query: query.value.trim(), categoryId: folder.value?.id ?? null }
+    // Feedback #1127: the top folder ("my automations") holds every automation and no
+    // folder filter narrows it, so it lists them all as Automation Studio does.
+    const top = folder.value ? await folderLoad.value?.isTopLevel?.(folder.value.id).catch(() => false) : false
+    listFolderId.value = top ? null : folder.value?.id ?? null
+    const params = { query: query.value.trim(), categoryId: listFolderId.value }
     // Feedback #1069: stored 30 days; a folder shows the stored list, Search reads the
     // automations changed since (status and last run only change with Refresh).
     let r = mode === 'open' ? await storedList(stack.value, 'automations2', params) : null
@@ -64,7 +69,7 @@ async function search(mode = 'search') {
       changes: params.categoryId == null ? (since) => automationChanges(stack.value, params.query, null, since) : null,
     }))
     listInfo.value = { savedAt: r.savedAt, mode: r.mode, changed: r.changed }
-    entries.value = r.items.filter((a) => inFolder(a, folder.value?.id))
+    entries.value = r.items.filter((a) => inFolder(a, listFolderId.value))
     listFolder.value = params.categoryId != null && !params.query ? params.categoryId : null // tree items (#1119)
     // SFMC ignored the folder: count what is shown (feedback #1064).
     total.value = entries.value.length < r.items.length ? entries.value.length : r.total
@@ -85,13 +90,13 @@ async function search(mode = 'search') {
 async function loadMore() {
   loadingMore.value = true
   try {
-    const r = folder.value
-      ? await searchAutomationsInFolder(stack.value, searched.value, folder.value.id, entries.value.length).then((x) => ({ entries: x.entries || [], total: x.total }))
+    const r = listFolderId.value != null
+      ? await searchAutomationsInFolder(stack.value, searched.value, listFolderId.value, entries.value.length).then((x) => ({ entries: x.entries || [], total: x.total }))
       : await loadMoreAutomations(stack.value, searched.value, entries.value)
-    entries.value = [...entries.value, ...r.entries.filter((a) => inFolder(a, folder.value?.id))]
+    entries.value = [...entries.value, ...r.entries.filter((a) => inFolder(a, listFolderId.value))]
     // Nothing new although SFMC counts more: stop offering Load more.
     total.value = r.entries.length ? r.total : entries.value.length
-    saveList(stack.value, 'automations2', { query: searched.value, categoryId: folder.value?.id ?? null }, entries.value, total.value)
+    saveList(stack.value, 'automations2', { query: searched.value, categoryId: listFolderId.value }, entries.value, total.value)
     if (!r.entries.length) showToast('SFMC returned no more automations.')
   } catch (e) {
     showToast(`Could not load more: ${e.message}`)

@@ -20,6 +20,7 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 - Run Query: SFMC's "Old style JOIN (ANSI JOINs) syntax is not allowed" error now explains the cause and the fix, and a new lint rule QS066 marks the old outer join operators *= and =*, which SFMC refuses with that error (feedback #1121).
 
 **Fixed:**
+- Automations: the top folder ("my automations") said SFMC did not filter the automations by folder; it now lists every automation, as Automation Studio does (feedback #1127).
 - SOAP pages (Subscriber lookup, Users and roles and others) said "No Marketing Cloud session for SOAP" on the first call after a while although SFMC was logged in; a failed token request now lets Automation Studio sign in again once before asking you to log in (feedback #1126).
 - Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).
 - SOAP pages (Users and roles, Sends, Subscriber lookup and others) on stacks without a webservice.<stack> address (s11, s12, s13, s50, s51): SOAP goes to the account's own SOAP address from its endpoint list, then the tenant address from the login, then webservice.<stack> (feedback #1102, #1103, #1116).
