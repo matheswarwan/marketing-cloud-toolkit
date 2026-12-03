@@ -32,12 +32,19 @@ function toValue(el) {
   return out
 }
 
+// Feedback #1125: when SFMC refuses a read for lack of permission, say what to do about it
+// instead of only SFMC's words.
+const DENIED = /insufficient privilege|not have (?:the )?(?:permission|access|rights)|permission denied|access denied|not authori[sz]ed|unauthori[sz]ed/i
+export const ACCESS_HINT = 'Your SFMC user does not have the permission this page needs. An SFMC administrator can add it to one of your roles (Setup > Users), then log in again.'
+/** SFMC's message, with ACCESS_HINT added when it means a missing permission. */
+export const withAccessHint = (message) => (DENIED.test(String(message || '')) ? `${message} ${ACCESS_HINT}` : message)
+
 /** { status, message, requestId, results[] } from a RetrieveResponseMsg. */
 export function parseRetrieve(xml) {
   const doc = new DOMParser().parseFromString(String(xml || ''), 'text/xml')
   const one = (name) => doc.getElementsByTagNameNS('*', name)[0]?.textContent ?? null
   const fault = one('faultstring') || doc.getElementsByTagNameNS('*', 'Text')[0]?.textContent
-  if (!doc.getElementsByTagNameNS('*', 'OverallStatus').length) throw new Error(fault ? `SFMC SOAP: ${fault}` : 'SFMC sent an answer that is not a SOAP response.')
+  if (!doc.getElementsByTagNameNS('*', 'OverallStatus').length) throw new Error(fault ? withAccessHint(`SFMC SOAP: ${fault}`) : 'SFMC sent an answer that is not a SOAP response.')
   const results = [...doc.getElementsByTagNameNS('*', 'Results')].map(toValue)
   return { status: one('OverallStatus'), message: one('StatusMessage'), requestId: one('RequestID'), results }
 }
@@ -55,7 +62,7 @@ export async function soapRetrieveAll(stack, objectType, properties, { filter = 
   let page = parseRetrieve(await retrieve({ stack, objectType, properties, filter, queryAllAccounts, ...(clientIds ? { clientIds } : {}) }))
   const rows = []
   for (let i = 0; ; i++) {
-    if (/^Error/i.test(page.status || '')) throw new Error(`SFMC SOAP: ${page.status}${page.message ? ` ${page.message}` : ''}`)
+    if (/^Error/i.test(page.status || '')) throw new Error(withAccessHint(`SFMC SOAP: ${page.status}${page.message ? ` ${page.message}` : ''}`))
     rows.push(...page.results)
     onPage?.(page.results, rows.length)
     if (!/MoreDataAvailable/i.test(page.status || '') || !page.requestId || i + 1 >= pageLimit) { if (/MoreDataAvailable/i.test(page.status || '')) rows.capped = true; break }

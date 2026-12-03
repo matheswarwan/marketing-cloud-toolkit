@@ -80,6 +80,25 @@ describe('soapRetrieve addresses (feedback #1102)', () => {
     await expect(soapRetrieve(request, { fetch: again, token, renew: async () => null, endpoint: async () => null })).rejects.toThrow(/Log in to SFMC/)
   })
 
+  // Feedback #1126: "No Marketing Cloud session for SOAP" on the first call after a while.
+  it('renews once when minting the token just failed, then reads', async () => {
+    const fetch = vi.fn(async () => answer())
+    const renew = vi.fn(async () => 'tok2')
+    await soapRetrieve(request, { fetch, token: async () => null, renew, paused: () => false, endpoint: async () => null })
+    expect(renew).toHaveBeenCalledWith('s13')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][1].body).toContain('>tok2</fueloauth>')
+  })
+
+  it('says to log in without a renewal tab while minting is paused, or when the renewal finds no session', async () => {
+    const renew = vi.fn(async () => 'tok2')
+    await expect(soapRetrieve(request, { fetch: vi.fn(), token: async () => null, renew, paused: () => true, endpoint: async () => null })).rejects.toThrow(/No Marketing Cloud session for SOAP/)
+    expect(renew).not.toHaveBeenCalled()
+    const fetch = vi.fn()
+    await expect(soapRetrieve(request, { fetch, token: async () => null, renew: async () => null, paused: () => false, endpoint: async () => null })).rejects.toThrow(/Log in to SFMC/)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('still refuses an unknown stack before any call', async () => {
     const fetch = vi.fn()
     await expect(soapRetrieve({ ...request, stack: 'evil.com/x' }, { fetch, token, endpoint: async () => null })).rejects.toThrow('Unknown stack')

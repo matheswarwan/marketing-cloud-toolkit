@@ -46,7 +46,7 @@ const roleCounts = computed(() => {
   return [...m].sort((a, b) => b[1] - a[1])
 })
 const columns = [
-  { key: 'name', label: 'Name' }, { key: 'username', label: 'Username' }, { key: 'email', label: 'Email', hidden: true }, { key: 'status', label: 'Status' },
+  { key: 'name', label: 'Name' }, { key: 'username', label: 'Username' }, { key: 'email', label: 'Email' }, { key: 'status', label: 'Status' },
   { key: 'flags', label: 'Needs a look' }, { key: 'lastLoginText', label: 'Last login' }, { key: 'daysAgo', label: 'Days since login', hidden: true },
   { key: 'rolesText', label: 'Roles' }, { key: 'api', label: 'API user', hidden: true }, { key: 'lockedText', label: 'Locked', hidden: true },
   { key: 'defaultBusinessUnit', label: 'Default business unit', hidden: true }, { key: 'created', label: 'Created', hidden: true }, { key: 'id', label: 'User ID', hidden: true },

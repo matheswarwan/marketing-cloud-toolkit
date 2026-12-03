@@ -14,10 +14,13 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 - Automations: Refresh is a button in the automation's toolbar, and SFMC calls no longer come from the browser's HTTP cache, so a query edited in Automation Studio shows its new SQL after Refresh (feedback #1123).
 - Feedback: a question needs an email, since it cannot be answered otherwise (feedback #1112); I like it opens the Chrome Web Store review page, where reviews are public (feedback #1114).
 - Folder trees (Data Extensions, CloudPages, Emails, Automations, Journeys): opening a folder lists its sub-folders and then its items, and clicking an item opens it as in the list (feedback #1119). Long folder names scroll sideways and show in full on hover (feedback #1118).
+- Users and roles: Email shows by default, next to Name and Username.
+- A SOAP page refused for lack of permission now says what to do: an SFMC administrator adds the permission to one of your roles in Setup > Users (feedback #1125).
 - Run Query: Full screen on a panel now covers the whole window, sidebar and top bar included; Esc or the button leaves it (feedback #1122).
 - Run Query: SFMC's "Old style JOIN (ANSI JOINs) syntax is not allowed" error now explains the cause and the fix, and a new lint rule QS066 marks the old outer join operators *= and =*, which SFMC refuses with that error (feedback #1121).
 
 **Fixed:**
+- SOAP pages (Subscriber lookup, Users and roles and others) said "No Marketing Cloud session for SOAP" on the first call after a while although SFMC was logged in; a failed token request now lets Automation Studio sign in again once before asking you to log in (feedback #1126).
 - Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).
 - SOAP pages (Users and roles, Sends, Subscriber lookup and others) on stacks without a webservice.<stack> address (s11, s12, s13, s50, s51): SOAP goes to the account's own SOAP address from its endpoint list, then the tenant address from the login, then webservice.<stack> (feedback #1102, #1103, #1116).
 
