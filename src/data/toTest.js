@@ -12,6 +12,18 @@ export const TO_TEST = [
     status: 'Not released: test builds only',
     items: [
       {
+        id: '2.0.25-soap-first-call', area: 'Contacts', title: 'First SOAP call after a while', ref: '#1126', from: 'a user (no name given)', live: false,
+        where: 'Contacts > Subscriber lookup (any SOAP page)',
+        steps: ['Leave the Toolkit and SFMC idle (logged in) for an hour or more.', 'Look up a subscriber.', 'Log out of SFMC and look up again.'],
+        expect: 'Logged in: the subscriber loads (an inactive Automation Studio tab may open and close) instead of "No Marketing Cloud session for SOAP"; Retry was needed before. Logged out: "No Marketing Cloud session for SOAP ..." after a few seconds, and only one extra tab opens; within 2 minutes, a second lookup says so at once with no tab. Unit-tested only.',
+      },
+      {
+        id: '2.0.25-soap-permission', area: 'Setup', title: 'A page your user may not read', ref: '#1125', from: 'a user (no name given)', live: false,
+        where: 'Setup > Users and roles, with an SFMC user without user administration rights',
+        steps: ['Open Users and roles as a user who cannot view users.'],
+        expect: 'SFMC\'s refusal is followed by: your SFMC user does not have the permission this page needs, and an administrator can add it to one of your roles (Setup > Users). Email shows by default next to Name and Username. SFMC\'s exact refusal text not seen live; unit-tested with "Insufficient Privileges".',
+      },
+      {
         id: '2.0.25-attribute-set-tables', area: 'Queries', title: 'Attribute set names used as tables', ref: '#1105', from: 'a user (no name given)', live: false,
         where: 'Queries > Run Query',
         steps: ['Run SELECT TOP 10 * FROM [Contact]', 'Run SELECT TOP 10 * FROM [Email]', 'Run a query on a misspelled data extension name.'],

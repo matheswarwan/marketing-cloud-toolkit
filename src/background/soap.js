@@ -10,7 +10,7 @@
 // structured request (no raw XML); the service worker has no DOMParser, so the XML answer
 // goes back to the page to parse (utils/soapApi.js).
 
-import { getMcaToken, renewMcaToken } from './mcaToken.js'
+import { getMcaToken, renewMcaToken, mintBackoff } from './mcaToken.js'
 import { sfmcFetch } from './fetchProxy.js'
 import { sfmcSession } from './stack.js'
 
@@ -121,7 +121,7 @@ const authFailed = (status, text) => status === 401 || /Login failed|not authori
  * the account's SOAP address; when that host can't be reached, tries the tenant address from
  * the login JWT, then webservice.<stack>.
  */
-export async function soapRetrieve(request, { fetch: doFetch = fetch, token: tokenFor = getMcaToken, renew = renewMcaToken, endpoint = soapEndpoint, fromContext = contextSoapUrl } = {}) {
+export async function soapRetrieve(request, { fetch: doFetch = fetch, token: tokenFor = getMcaToken, renew = renewMcaToken, paused = mintBackoff, endpoint = soapEndpoint, fromContext = contextSoapUrl } = {}) {
   const { stack } = request
   if (!STACK.test(String(stack || ''))) throw new Error('Unknown stack')
   const legacy = soapUrl(stack)
@@ -138,10 +138,17 @@ export async function soapRetrieve(request, { fetch: doFetch = fetch, token: tok
       }
     }
   }
+  // Minting already paused after a recent failure: no new tab, say "log in" at once.
+  const wasPaused = paused(stack)
   for (let attempt = 0; attempt < 2; attempt++) {
     // A refused token is renewed (the app signs in again), not just asked for again: the
     // token address hands out the same dead token after a new login (feedback #1104).
     const token = attempt ? await renew(stack) : await tokenFor(stack)
+    // Feedback #1126: the first SOAP call after a while got no token ("No Marketing Cloud
+    // session for SOAP") although SFMC was logged in, and Retry worked. A mint that just
+    // failed now gets one renewal (Automation Studio signs in again) before giving up;
+    // when logged out, the renewal tab lands on the login page and fails at once.
+    if (!token && attempt === 0 && !wasPaused) continue
     if (!token) throw new Error('No Marketing Cloud session for SOAP. Log in to SFMC in any tab, then try again.')
     const res = await post(token)
     const text = await res.text()

@@ -165,3 +165,16 @@ describe('Business unit lookup and property fallback', () => {
     await expect(retrieveProps('s10', 'SenderProfile', ['Name', 'Extra'], ['Name'], { retrieve: fail })).rejects.toThrow(/Not authorized/)
   })
 })
+
+// Feedback #1125: a refused read says what to do, not only SFMC's words.
+describe('Missing permission', () => {
+  it('adds the access hint to a permission refusal, and only to one', async () => {
+    const { soapRetrieveAll, withAccessHint, ACCESS_HINT } = await import('../soapApi.js')
+    const refused = async () => resp('', 'Error: Insufficient Privileges')
+    await expect(soapRetrieveAll('s10', 'AccountUser', ['ID'], { retrieve: refused })).rejects.toThrow(ACCESS_HINT)
+    const other = async () => resp('', 'Error: The Request Property(s) Foo do not match')
+    await expect(soapRetrieveAll('s10', 'AccountUser', ['ID'], { retrieve: other })).rejects.toThrow(/^SFMC SOAP: Error: The Request Property\(s\) Foo do not match$/)
+    expect(withAccessHint('User does not have permission to view users')).toContain(ACCESS_HINT)
+    expect(withAccessHint('Failed to fetch')).toBe('Failed to fetch')
+  })
+})
