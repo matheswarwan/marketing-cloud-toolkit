@@ -22,13 +22,16 @@ export function automationFolderLoader(stack, categoryType, fetch = sfmcFetch) {
     }
     return all
   }
-  return async (parentId) => {
+  // The top level: parent 0, or a parent that is not in the list (the type's root).
+  const topLevel = (list) => { const ids = new Set(list.map((f) => f.id)); return (f) => f.parentId === '0' || !ids.has(f.parentId) }
+  const load = async (parentId) => {
     const list = await read()
-    const ids = new Set(list.map((f) => f.id))
-    // The top level: parent 0, or a parent that is not in the list (the type's root).
-    const kids = parentId === '0' ? list.filter((f) => f.parentId === '0' || !ids.has(f.parentId)) : list.filter((f) => f.parentId === parentId)
+    const kids = parentId === '0' ? list.filter(topLevel(list)) : list.filter((f) => f.parentId === parentId)
     return kids.sort(byName)
   }
+  // Feedback #1127: the top folder ("my automations") holds every automation.
+  load.isTopLevel = async (id) => { const list = await read(); const f = list.find((x) => x.id === String(id)); return !!f && topLevel(list)(f) }
+  return load
 }
 
 /** Data extension folders: the roots Contact Builder shows (no recycle bin), then children. */

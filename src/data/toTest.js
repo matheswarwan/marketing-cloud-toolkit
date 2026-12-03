@@ -18,6 +18,12 @@ export const TO_TEST = [
         expect: 'Logged in: the subscriber loads (an inactive Automation Studio tab may open and close) instead of "No Marketing Cloud session for SOAP"; Retry was needed before. Logged out: "No Marketing Cloud session for SOAP ..." after a few seconds, and only one extra tab opens; within 2 minutes, a second lookup says so at once with no tab. Unit-tested only.',
       },
       {
+        id: '2.0.25-automations-top-folder', area: 'Automations', title: 'The top automations folder', ref: '#1127', from: 'a user (no name given)', live: false,
+        where: 'Automations, folder tree',
+        steps: ['Open Automations and click the top folder, "my automations".', 'Click Load more if shown, then click a sub-folder.'],
+        expect: 'The top folder lists every automation, as Automation Studio does, with no "SFMC did not filter the automations by folder" error; Load more adds more. A sub-folder still lists only its own automations. Not checked live.',
+      },
+      {
         id: '2.0.25-soap-permission', area: 'Setup', title: 'A page your user may not read', ref: '#1125', from: 'a user (no name given)', live: false,
         where: 'Setup > Users and roles, with an SFMC user without user administration rights',
         steps: ['Open Users and roles as a user who cannot view users.'],
