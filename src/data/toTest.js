@@ -12,6 +12,12 @@ export const TO_TEST = [
     status: 'Not released: test builds only',
     items: [
       {
+        id: '2.0.25-attribute-set-tables', area: 'Queries', title: 'Attribute set names used as tables', ref: '#1105', from: 'a user (no name given)', live: false,
+        where: 'Queries > Run Query',
+        steps: ['Run SELECT TOP 10 * FROM [Contact]', 'Run SELECT TOP 10 * FROM [Email]', 'Run a query on a misspelled data extension name.'],
+        expect: 'For Contact and Email the explanation says these are Contact Builder attribute sets that Query Studio cannot read, and points to _Subscribers or the data extension behind the set (Data > Data model, Query this set). A misspelled name still gets the old advice (typo, ENT.).',
+      },
+      {
         id: '2.0.25-automation-refresh', area: 'Automation', title: 'Refresh button on an automation reads edited SQL', ref: '#1123', from: 'Mathes', live: true,
         where: 'Automation > Automations > open an automation with a SQL Query step',
         steps: ['Open the automation once so it is stored.', 'In Automation Studio, change the SQL of one of its query activities and save.', 'Back in the Toolkit, click Refresh in the toolbar (next to What it touches).'],
