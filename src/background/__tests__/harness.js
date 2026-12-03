@@ -151,7 +151,7 @@ export async function loadSW(o = {}) {
 
   const fetch = async (url, opts = {}) => {
     const headers = opts.headers || {}
-    sim.fetched.push({ url, method: opts.method || 'GET', headers, body: opts.body })
+    sim.fetched.push({ url, method: opts.method || 'GET', headers, body: opts.body, cache: opts.cache })
     const u = new URL(url)
     const stack = stackOfHost(u.hostname)
     if (u.hostname.endsWith('.exacttarget.com')) {

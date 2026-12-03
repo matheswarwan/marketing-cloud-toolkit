@@ -12,6 +12,12 @@ export const TO_TEST = [
     status: 'Not released: test builds only',
     items: [
       {
+        id: '2.0.25-automation-refresh', area: 'Automation', title: 'Refresh button on an automation reads edited SQL', ref: '#1123', from: 'Mathes', live: true,
+        where: 'Automation > Automations > open an automation with a SQL Query step',
+        steps: ['Open the automation once so it is stored.', 'In Automation Studio, change the SQL of one of its query activities and save.', 'Back in the Toolkit, click Refresh in the toolbar (next to What it touches).'],
+        expect: 'The button spins while it reads, then the SQL step shows the new SQL and "Read from SFMC" says just now. Reopening the automation later shows the new SQL too.',
+      },
+      {
         id: '2.0.25-full-screen-panel', area: 'Queries', title: 'Run Query panel full screen', ref: '#1122', from: 'Mathes', live: false,
         where: 'Queries > Run Query, the Full screen button (arrows) on a panel',
         steps: ['With two panels, click Full screen on one.', 'Open Save, Ask AI and a toolbar menu while full screen, then close them with Esc.', 'Press Esc again, then try the button.'],
