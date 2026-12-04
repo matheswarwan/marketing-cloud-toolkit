@@ -14,13 +14,29 @@ import { QUERY_UPDATE_TYPES, fetchCurrentBU, listAutomationFolders } from '@/uti
 import { loadQAFolders, qaFolderOptions } from '@/utils/saveAsActivity.js'
 import { loadFeedbackContact } from '@/utils/feedbackContact.js'
 import DEFolderPicker from '@/components/data/DEFolderPicker.vue'
+import { fetchFileLocations } from '@/utils/fileLocations.js'
 
 const { stack } = useStack()
 const picked = ref(TEMPLATES[0])
 const values = reactive({})
 const reset = (t) => { for (const k of Object.keys(values)) delete values[k]; Object.assign(values, JSON.parse(JSON.stringify(t.defaults))) }
 reset(picked.value)
-function pick(t) { picked.value = t; reset(t); progress.value = []; result.value = null; for (const k of Object.keys(sqlEdits)) delete sqlEdits[k] }
+function pick(t) { picked.value = t; reset(t); progress.value = []; result.value = null; for (const k of Object.keys(sqlEdits)) delete sqlEdits[k]; loadLocations(stack.value) }
+
+// File locations for templates with a 'location' option (Not Sent report): Enhanced FTP first.
+const locations = ref([])
+const locationError = ref('')
+const locationName = (id) => locations.value.find((l) => l.id === String(id))?.name || ''
+async function loadLocations(s) {
+  const opts = picked.value.options.filter((o) => o.type === 'location')
+  if (!s || !opts.length) return
+  locationError.value = ''
+  try {
+    if (!locations.value.length) locations.value = await fetchFileLocations(s)
+    const best = locations.value.find((l) => l.type === 'Enhanced FTP') || locations.value.find((l) => l.type !== 'Safehouse') || locations.value[0]
+    for (const o of opts) if (!values[o.key] && best) values[o.key] = best.id
+  } catch (e) { locationError.value = `Could not read the file locations: ${e.message}` }
+}
 
 // Edited SQL per query (feedback #156); it replaces the template's SQL when creating.
 const sqlEdits = reactive({})
@@ -63,6 +79,7 @@ async function loadWhere(s) {
   }).catch(() => { autoFolders.value = [] })
 }
 watch(stack, loadWhere, { immediate: true })
+watch(stack, (s) => { locations.value = []; loadLocations(s) })
 loadFeedbackContact().then((c) => { if (!notifyEmail.value) notifyEmail.value = c.email || '' })
 const buLabel = computed(() => (!stack.value ? 'no business unit yet (not connected to Marketing Cloud)' : bu.value ? `${bu.value.name}${bu.value.accountId ? ` (MID ${bu.value.accountId})` : ''}, stack ${stack.value}` : `the business unit you are logged in to, stack ${stack.value}`))
 
@@ -89,7 +106,14 @@ async function create() {
   creating.value = false
 }
 
-const KIND = { check: 'Check', de: 'Data extension', query: 'Query activity', script: 'Script activity', automation: 'Automation', setup: 'Setup' }
+const KIND = { check: 'Check', de: 'Data extension', query: 'Query activity', script: 'Script activity', extract: 'Data extract', transfer: 'File transfer', import: 'Import', automation: 'Automation', setup: 'Setup' }
+
+// Activity names in each automation step, whatever their kind.
+function stepNames(p, s) {
+  const by = (list, refs) => (refs || []).map((r) => (list || []).find((x) => x.ref === r)?.name)
+  return [...by(p.queries, s.queries), ...by(p.scripts, s.scripts), ...by(p.extracts, s.extracts), ...by(p.transfers, s.transfers), ...by(p.imports, s.imports)].filter(Boolean).join(', ')
+}
+const otherActivities = computed(() => (plan.value.ok ? (plan.value.ok.extracts?.length || 0) + (plan.value.ok.transfers?.length || 0) + (plan.value.ok.imports?.length || 0) : 0))
 
 // A stopped run leaves what it created; this removes it so the template can run again.
 const undoing = ref(false)
@@ -147,6 +171,15 @@ async function undo() {
                 </label>
               </div>
             </div>
+            <label v-else-if="opt.type === 'location'" class="block">
+              <span class="text-xs font-medium">{{ opt.label }}</span>
+              <select v-model="values[opt.key]" class="mt-1 block h-8 w-full max-w-md rounded-md border border-border bg-background px-2 text-xs">
+                <option value="" disabled>{{ locations.length ? 'Pick a file location' : stack ? 'Loading file locations...' : 'Not connected to Marketing Cloud' }}</option>
+                <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }} ({{ l.type }}{{ l.path ? `, ${l.path}` : '' }})</option>
+              </select>
+              <span v-if="opt.help" class="block text-xs text-muted-foreground mt-0.5">{{ opt.help }}</span>
+              <span v-if="locationError" class="block text-xs text-red-600">{{ locationError }}<ReportErrorButton /></span>
+            </label>
             <label v-else class="block">
               <span class="text-xs font-medium">{{ opt.label }}</span>
               <input v-if="opt.type === 'number'" v-model.number="values[opt.key]" type="number" :min="opt.min" :max="opt.max"
@@ -168,7 +201,7 @@ async function undo() {
             <p class="text-muted-foreground">None picked: the Data Extensions folder.</p>
           </div>
           <div class="space-y-3 text-xs">
-            <label class="block space-y-1">
+            <label v-if="plan.ok?.queries?.length !== 0" class="block space-y-1">
               <span class="font-medium">Query Activity folder</span>
               <select v-model="qaFolderId" class="w-full h-8 border border-border rounded px-2 bg-background">
                 <option v-for="f in qaFolders" :key="f.id" :value="f.id">{{ '\u00a0\u00a0'.repeat(f.depth) + f.name }}</option>
@@ -198,11 +231,11 @@ async function undo() {
             <ul class="text-xs space-y-1">
               <li v-for="d in plan.ok.des" :key="d.ref">
                 <span class="font-mono">{{ d.name }}</span>
-                <span class="text-muted-foreground"> · key {{ d.key }} · {{ d.fields.length }} fields{{ d.sendableField ? ` · sendable (${d.sendableField} to Subscriber Key)` : '' }} · primary key {{ d.fields.filter((f) => f.isPrimaryKey).map((f) => f.name).join(', ') || 'none' }}</span>
+                <span class="text-muted-foreground"> · key {{ d.key }} · {{ d.fields.length }} fields{{ d.sendableField ? ` · sendable (${d.sendableField} to Subscriber Key)` : '' }} · primary key {{ d.fields.filter((f) => f.isPrimaryKey).map((f) => f.name).join(', ') || 'none' }}{{ d.retention ? ` · rows kept ${d.retention.dataRetentionPeriodLength} months` : '' }}</span>
               </li>
             </ul>
           </div>
-          <div>
+          <div v-if="plan.ok.queries.length">
             <div class="text-xs font-medium mb-1">Query activities</div>
             <details v-for="q in plan.ok.queries" :key="q.ref" class="mb-1" open>
               <summary class="cursor-pointer text-xs">
@@ -229,11 +262,19 @@ async function undo() {
               <CodeView :code="sc.script" lang="javascript" class="mt-1" />
             </details>
           </div>
+          <div v-if="otherActivities">
+            <div class="text-xs font-medium mb-1">Other activities</div>
+            <ul class="text-xs space-y-1">
+              <li v-for="x in plan.ok.extracts || []" :key="x.ref"><span class="font-mono">{{ x.name }}</span><span class="text-muted-foreground"> · Data extract ({{ x.typeName }}{{ x.what ? `, ${x.what}` : '' }}) to the Safehouse as {{ x.fileSpec }}</span></li>
+              <li v-for="t in plan.ok.transfers || []" :key="t.ref"><span class="font-mono">{{ t.name }}</span><span class="text-muted-foreground"> · File transfer: {{ t.what }}, {{ locationName(t.locationId) || 'the file location' }}</span></li>
+              <li v-for="im in plan.ok.imports || []" :key="im.ref"><span class="font-mono">{{ im.name }}</span><span class="text-muted-foreground"> · Import {{ im.fileName }} from {{ locationName(im.locationId) || 'the file location' }} into {{ plan.ok.des.find((d) => d.ref === im.target)?.name }} (add and update)</span></li>
+            </ul>
+          </div>
           <div>
             <div class="text-xs font-medium mb-1">Automation (not scheduled, not run)</div>
             <p class="text-xs font-mono">{{ plan.ok.automation.name }}</p>
             <ol class="list-decimal pl-5 text-xs text-muted-foreground">
-              <li v-for="s in plan.ok.automation.steps" :key="s.name">{{ [...(s.queries || []).map((r) => plan.ok.queries.find((q) => q.ref === r).name), ...(s.scripts || []).map((r) => plan.ok.scripts.find((x) => x.ref === r).name)].join(', ') }}</li>
+              <li v-for="s in plan.ok.automation.steps" :key="s.name">{{ stepNames(plan.ok, s) }}</li>
             </ol>
           </div>
           <div class="flex items-center gap-3">
@@ -281,8 +322,9 @@ async function undo() {
             <p class="text-xs text-muted-foreground">In {{ buLabel }}. Nothing is scheduled or run.</p>
             <ul class="text-xs list-disc pl-5 space-y-1">
               <li>{{ plan.ok.des.length }} data extension{{ plan.ok.des.length === 1 ? '' : 's' }} in {{ deFolderPath || 'the Data Extensions folder' }}</li>
-              <li>{{ plan.ok.queries.length }} Query activit{{ plan.ok.queries.length === 1 ? 'y' : 'ies' }} in {{ qaFolders.find((f) => f.id === qaFolderId)?.path || 'the Query folder' }}</li>
+              <li v-if="plan.ok.queries.length">{{ plan.ok.queries.length }} Query activit{{ plan.ok.queries.length === 1 ? 'y' : 'ies' }} in {{ qaFolders.find((f) => f.id === qaFolderId)?.path || 'the Query folder' }}</li>
               <li v-if="plan.ok.scripts?.length">{{ plan.ok.scripts.length }} Script activit{{ plan.ok.scripts.length === 1 ? 'y' : 'ies' }} in the Scripts folder</li>
+              <li v-if="otherActivities">{{ otherActivities }} more activities ({{ [plan.ok.extracts?.length && 'data extract', plan.ok.transfers?.length && 'file transfers', plan.ok.imports?.length && 'import'].filter(Boolean).join(', ') }}), using {{ locationName(values.locationId) || 'the file location' }}</li>
               <li>The automation "{{ plan.ok.automation.name }}"{{ autoFolders.find((f) => f.id === autoFolderId) ? ` in ${autoFolders.find((f) => f.id === autoFolderId).path}` : '' }}{{ notifyEmail ? `, emailing ${notifyEmail} on completion and errors` : '' }}</li>
             </ul>
             <div class="flex justify-end gap-2 pt-1">

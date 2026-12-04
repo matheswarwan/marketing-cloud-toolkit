@@ -556,6 +556,49 @@ export async function deleteScriptActivity(stack, id) {
   await proxyFetch(`${AS_BASE(stack)}/automation/v1/scripts/${encodeURIComponent(id)}`, 'DELETE', null)
 }
 
+// ── Data extract, file transfer and import activities (Automation Templates) ──
+// Bodies follow the shapes Automation Studio's GET lists return and Package Manager
+// exports (user's "Not Sent Automation" package, 2026-12-03). Not checked live.
+
+/** Tracking Extract's type id: read from SFMC's list of extract types, else the id the package carried. */
+export const TRACKING_EXTRACT_TYPE_ID = 'c7219016-a7f0-4c72-8657-1ec12c28a0db'
+export async function getDataExtractTypeId(stack, name = 'Tracking Extract', fetch = proxyFetch) {
+  try {
+    const d = await fetch(`${AS_BASE(stack)}/automation/v1/dataextracttypes`, 'GET', null)
+    const list = Array.isArray(d) ? d : d?.items || []
+    const t = list.find((x) => String(x.name || '').toLowerCase() === name.toLowerCase())
+    const id = t && (t.extractId ?? t.dataExtractTypeId ?? t.id)
+    if (id) return String(id)
+  } catch { /* fall back */ }
+  return TRACKING_EXTRACT_TYPE_ID
+}
+
+/** Data Extract activity: { name, key, description, dataExtractTypeId, fileSpec, intervalType, dataFields: [{ name, type, value }] }. */
+export async function createDataExtract(stack, body, fetch = proxyFetch) {
+  _logInfo(`Creating Data Extract activity "${body.name}"`)
+  return fetch(`${AS_BASE(stack)}/automation/v1/dataextracts`, 'POST', body)
+}
+
+/** File Transfer activity: isUpload true moves a Safehouse file to the location; false manages (unzips) a file there. */
+export async function createFileTransfer(stack, body, fetch = proxyFetch) {
+  _logInfo(`Creating File Transfer activity "${body.name}"`)
+  return fetch(`${AS_BASE(stack)}/automation/v1/filetransfers`, 'POST', body)
+}
+
+/** Import File activity into a data extension (destinationObjectTypeId 310). */
+export async function createImportActivity(stack, body, fetch = proxyFetch) {
+  _logInfo(`Creating Import File activity "${body.name}"`)
+  return fetch(`${AS_BASE(stack)}/automation/v1/imports`, 'POST', body)
+}
+
+const deleteActivity = (path, label) => async (stack, id) => {
+  _logInfo(`Deleting ${label} (id: ${id})`)
+  await proxyFetch(`${AS_BASE(stack)}/automation/v1/${path}/${encodeURIComponent(id)}`, 'DELETE', null)
+}
+export const deleteDataExtract = deleteActivity('dataextracts', 'Data Extract activity')
+export const deleteFileTransfer = deleteActivity('filetransfers', 'File Transfer activity')
+export const deleteImportActivity = deleteActivity('imports', 'Import File activity')
+
 /** ID of the root Scripts folder in Automation Studio, or null (none: Script activities are probably not turned on). */
 export async function getScriptRootFolderId(stack) {
   const data = await proxyFetch(`${MCA_AS(stack)}/automation/v1/folders/?$filter=categorytype%20eq%20ssjsactivity`, 'GET', null)
@@ -574,13 +617,14 @@ export async function listAutomationFolders(stack) {
  * sendable (send relationship `sendableField` -> Subscriber Key). If SFMC refuses
  * the sendable settings, the DE is created without them and `sendableFailed` is set.
  */
-export async function createTemplateDE(stack, { name, key, fields, categoryID, sendableField }) {
-  _logInfo(`Creating data extension "${name}" (${fields.length} fields${sendableField ? ', sendable' : ''})`)
+export async function createTemplateDE(stack, { name, key, fields, categoryID, sendableField, dataRetentionProperties }) {
+  _logInfo(`Creating data extension "${name}" (${fields.length} fields${sendableField ? ', sendable' : ''}${dataRetentionProperties ? ', with data retention' : ''})`)
   const url = `${CM_BASE(stack)}/v1/customobjects/`
   const body = {
     importActivity: {}, name, customerKey: key, categoryID, isActive: true, status: 0,
     isObjectDeletable: true, isFieldAdditionAllowed: true, isFieldModificationAllowed: true,
     isTestable: false, isSendable: false, fields,
+    ...(dataRetentionProperties ? { dataRetentionProperties } : {}),
   }
   if (!sendableField) return proxyFetch(url, 'POST', body)
   try {

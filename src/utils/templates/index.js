@@ -5,13 +5,15 @@ import { orphanContacts } from './orphanContacts.js'
 import { dataViewArchive } from './dataViewArchive.js'
 import { unengagedSubscribers, heldBounced, automationRunLog, crmUnsubscribes } from './engagement.js'
 import { emailValidationTemplate } from './emailValidation.js'
+import { notSent } from './notSent.js'
 import {
   buildDEFields, createTemplateDE, createQueryActivity, createAutomation, getDERootFolderId, getQueryRootFolderId,
   getAnyQueryActivityId, validateQueryText, deleteDE, deleteQueryActivity, deleteAutomation,
   createScriptActivity, deleteScriptActivity, getScriptRootFolderId,
+  createDataExtract, createFileTransfer, createImportActivity, deleteDataExtract, deleteFileTransfer, deleteImportActivity, getDataExtractTypeId,
 } from '../sfmcApi.js'
 
-export const TEMPLATES = [orphanContacts, dataViewArchive, unengagedSubscribers, heldBounced, automationRunLog, crmUnsubscribes, emailValidationTemplate]
+export const TEMPLATES = [orphanContacts, dataViewArchive, unengagedSubscribers, heldBounced, automationRunLog, crmUnsubscribes, emailValidationTemplate, notSent]
 
 const mentions = (sql, name) => sql.toLowerCase().includes(`[${name.toLowerCase()}]`)
 
@@ -42,8 +44,8 @@ export async function checkPlan(stack, plan) {
 
 /** Deletes what a stopped run created: automation first, then queries, then data extensions. */
 export async function deleteCreated(stack, created) {
-  const order = { automation: 0, query: 1, script: 1, de: 2 }
-  const del = { automation: deleteAutomation, query: deleteQueryActivity, script: deleteScriptActivity, de: deleteDE }
+  const order = { automation: 0, query: 1, script: 1, extract: 1, transfer: 1, import: 1, de: 2 }
+  const del = { automation: deleteAutomation, query: deleteQueryActivity, script: deleteScriptActivity, extract: deleteDataExtract, transfer: deleteFileTransfer, import: deleteImportActivity, de: deleteDE }
   const failed = []
   for (const c of [...created].sort((a, b) => order[a.kind] - order[b.kind])) {
     if (!c.id) { failed.push({ ...c, error: 'No ID was returned when it was created; delete it in SFMC.' }); continue }
@@ -99,7 +101,7 @@ export async function createFromPlan(stack, plan, progress = () => {}, where = {
     const deByRef = {}
     for (const de of plan.des) {
       deByRef[de.ref] = await step('de', de.name, async () => {
-        const r = await createTemplateDE(stack, { name: de.name, key: de.key, fields: buildDEFields(de.fields), categoryID: deFolder, sendableField: de.sendableField })
+        const r = await createTemplateDE(stack, { name: de.name, key: de.key, fields: buildDEFields(de.fields), categoryID: deFolder, sendableField: de.sendableField, dataRetentionProperties: de.retention || undefined })
         return {
           id: r?.id ?? null, key: r?.customerKey ?? de.key,
           note: r?.sendableFailed ? `Created as not sendable. Make it sendable in Contact Builder (send relationship ${de.sendableField} to Subscriber Key) before using it to delete contacts.` : '',
@@ -124,6 +126,43 @@ export async function createFromPlan(stack, plan, progress = () => {}, where = {
         return { id: r?.ssjsActivityId ?? r?.id ?? null }
       })
     }
+    // Data extract, file transfer and import activities (Not Sent report template).
+    const desc = 'Created by Marketing Cloud Toolkit (Automation Templates).'
+    const extractByRef = {}
+    for (const x of plan.extracts || []) {
+      extractByRef[x.ref] = await step('extract', x.name, async () => {
+        const r = await createDataExtract(stack, {
+          name: x.name, key: x.key, description: desc, dataExtractTypeId: await getDataExtractTypeId(stack, x.typeName),
+          fileSpec: x.fileSpec, intervalType: x.intervalType, dataFields: x.dataFields,
+        })
+        return { id: r?.dataExtractDefinitionId ?? r?.id ?? null }
+      })
+    }
+    const transferByRef = {}
+    for (const t of plan.transfers || []) {
+      transferByRef[t.ref] = await step('transfer', t.name, async () => {
+        const r = await createFileTransfer(stack, {
+          name: t.name, customerKey: t.key, description: desc, fileSpec: t.fileSpec, isUpload: t.isUpload, isCompressed: t.isCompressed,
+          fileTransferLocationId: t.locationId, isFileSpecLocalized: false, maxFileAge: 0, maxFileAgeScheduleOffset: 0, maxImportFrequency: 0,
+        })
+        return { id: r?.id ?? r?.fileTransferActivityId ?? null }
+      })
+    }
+    const importByRef = {}
+    for (const im of plan.imports || []) {
+      const target = deByRef[im.target]
+      importByRef[im.ref] = await step('import', im.name, async () => {
+        const r = await createImportActivity(stack, {
+          name: im.name, customerKey: im.key, description: desc,
+          destinationObjectId: target.id, destinationObjectTypeId: 310, destinationId: 0,
+          fileSpec: im.fileName, fileNamingPattern: im.fileName, fileTransferLocationId: im.locationId, fileType: 'CSV',
+          hasColumnHeader: true, fieldMappingType: 'InferFromColumnHeadings', fieldMappings: [], updateType: 0, subscriberImportTypeId: 255,
+          allowErrors: true, isOrderedImport: true, isSequential: true, standardQuotedStrings: true, encodingName: 'utf-8', dateFormatLocale: 'en-US',
+          deleteFile: false, sendEmailNotification: false, maxFileAgeHours: 0, maxImportFrequencyHours: 0, maxFileAgeScheduleOffsetHours: 0, filter: '',
+        })
+        return { id: r?.importDefinitionId ?? r?.id ?? null }
+      })
+    }
     const a = plan.automation
     await step('automation', a.name, async () => {
       const r = await createAutomation(stack, {
@@ -133,6 +172,9 @@ export async function createFromPlan(stack, plan, progress = () => {}, where = {
           activities: [
             ...(s.queries || []).map((ref) => ({ name: queryByRef[ref].name, id: queryByRef[ref].id, objectTypeId: 300 })),
             ...(s.scripts || []).map((ref) => ({ name: scriptByRef[ref].name, id: scriptByRef[ref].id, objectTypeId: 423 })),
+            ...(s.extracts || []).map((ref) => ({ name: extractByRef[ref].name, id: extractByRef[ref].id, objectTypeId: 73 })),
+            ...(s.transfers || []).map((ref) => ({ name: transferByRef[ref].name, id: transferByRef[ref].id, objectTypeId: 53 })),
+            ...(s.imports || []).map((ref) => ({ name: importByRef[ref].name, id: importByRef[ref].id, objectTypeId: 43 })),
           ],
         })),
       })
