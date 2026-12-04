@@ -18,6 +18,12 @@ export const TO_TEST = [
         expect: 'Logged in: the subscriber loads (an inactive Automation Studio tab may open and close) instead of "No Marketing Cloud session for SOAP"; Retry was needed before. Logged out: "No Marketing Cloud session for SOAP ..." after a few seconds, and only one extra tab opens; within 2 minutes, a second lookup says so at once with no tab. Unit-tested only.',
       },
       {
+        id: '2.0.25-template-not-sent', area: 'Automations', title: 'Not Sent report template', ref: 'Package "Not Sent Automation"', from: 'Mathes', live: false,
+        where: 'Automations > Templates > Not Sent report',
+        steps: ['Pick the template; check the file location defaults to ExactTarget Enhanced FTP.', 'Create in SFMC.', 'In Automation Studio, open the automation: four steps (extract, move, unzip, import). Run it once.', 'Check the Not_Sent data extension for rows and its retention (3 months, per row).'],
+        expect: 'Everything is created without errors and the run fills Not_Sent. The REST bodies for data extracts, file transfers and imports follow Automation Studio\'s GET shapes and the package; none was checked live, so a refusal here is the first thing to report.',
+      },
+      {
         id: '2.0.25-automations-top-folder', area: 'Automations', title: 'The top automations folder', ref: '#1127', from: 'a user (no name given)', live: false,
         where: 'Automations, folder tree',
         steps: ['Open Automations and click the top folder, "my automations".', 'Click Load more if shown, then click a sub-folder.'],
