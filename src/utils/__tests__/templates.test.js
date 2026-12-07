@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { orphanContacts } from '../templates/orphanContacts.js'
 import { dataViewArchive, archiveFields } from '../templates/dataViewArchive.js'
+import { notSent } from '../templates/notSent.js'
 
 describe('Orphan contacts template', () => {
   const o = { ...orphanContacts.defaults }
@@ -196,7 +197,56 @@ describe('more templates (user, 2026-10-20)', () => {
   })
   it('every template is listed and plans with its defaults', async () => {
     const { TEMPLATES } = await import('../templates/index.js')
-    expect(TEMPLATES.map((t) => t.id)).toEqual(['orphan-contacts', 'data-view-archive', 'unengaged-subscribers', 'held-bounced', 'automation-run-log', 'crm-unsubscribes', 'email-validation'])
-    for (const t of TEMPLATES) expect(() => t.plan({ ...t.defaults })).not.toThrow()
+    expect(TEMPLATES.map((t) => t.id)).toEqual(['orphan-contacts', 'data-view-archive', 'unengaged-subscribers', 'held-bounced', 'automation-run-log', 'crm-unsubscribes', 'email-validation', 'not-sent'])
+    // A file location is picked on the page (Not Sent report).
+    const picked = (t) => Object.fromEntries(t.options.filter((o) => o.type === 'location').map((o) => [o.key, '1']))
+    for (const t of TEMPLATES) expect(() => t.plan({ ...t.defaults, ...picked(t) })).not.toThrow()
+  })
+})
+
+describe('Not Sent report template (user\'s package, 2026-12-03)', () => {
+  const o = { ...notSent.defaults, locationId: '55' }
+  it('plans the DE, extract, move, unzip and import in four steps', () => {
+    const p = notSent.plan(o)
+    expect(p.des[0]).toMatchObject({ name: 'Not_Sent', key: 'not-sent-de', retention: { dataRetentionPeriodLength: 3, dataRetentionPeriodUnitOfMeasure: 5, isRowBasedRetention: true } })
+    expect(p.des[0].fields.filter((f) => f.isPrimaryKey).map((f) => f.name)).toEqual(['SendID', 'SubscriberKey', 'ListID', 'EventDate', 'EventType', 'BatchID'])
+    expect(p.extracts[0].dataFields.filter((f) => f.value === 'True').map((f) => f.name)).toEqual(['ExtractNotSent'])
+    expect(p.transfers.map((t) => [t.name, t.isUpload, t.isCompressed, t.locationId])).toEqual([['Not Sent Move', true, false, '55'], ['Not Sent Unzip', false, true, '55']])
+    expect(p.transfers[0].fileSpec).toBe('%%Year%%%%Month%%%%Day%%_Not_Sent.zip')
+    expect(p.imports[0]).toMatchObject({ fileName: 'NotSent.csv', target: 'notSent' })
+    expect(p.automation.steps.map((s) => Object.values(s).flat().slice(1))).toEqual([['extract'], ['move'], ['unzip'], ['import']])
+  })
+  it('needs a file location; 0 months keeps every row', () => {
+    expect(() => notSent.plan({ ...notSent.defaults })).toThrow('file location')
+    expect(notSent.plan({ ...o, keepMonths: 0 }).des[0].retention).toBeNull()
+  })
+})
+
+describe('createFromPlan with extract, transfer and import activities', () => {
+  beforeEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
+  it('creates them in order and wires them into the automation', async () => {
+    const calls = []
+    vi.stubGlobal('chrome', { runtime: { lastError: null, sendMessage(msg, cb) {
+      calls.push(msg)
+      const u = msg.url
+      const data = u.includes('/folder?') ? { entry: [{ id: '100', name: 'Data Extensions', type: 'dataextension' }] }
+        : u.endsWith('/customobjects/') ? { id: 'de-1', customerKey: msg.body.customerKey }
+        : u.endsWith('/dataextracttypes') ? [{ name: 'Tracking Extract', extractId: 'type-1' }]
+        : u.endsWith('/dataextracts') ? { dataExtractDefinitionId: 'x-1' }
+        : u.endsWith('/filetransfers') ? { id: `t-${msg.body.name}` }
+        : u.endsWith('/imports') ? { importDefinitionId: 'i-1' }
+        : u.endsWith('/automation/v1/automations') ? { id: 'auto-1' } : {}
+      Promise.resolve().then(() => cb({ data }))
+    } } })
+    const { createFromPlan } = await import('../templates/index.js')
+    const r = await createFromPlan('s13', notSent.plan({ ...notSent.defaults, locationId: '55' }))
+    expect(r.failed).toBeNull()
+    expect(r.created.map((c) => c.kind)).toEqual(['de', 'extract', 'transfer', 'transfer', 'import', 'automation'])
+    const body = (end) => calls.find((c) => c.method === 'POST' && c.url.endsWith(end)).body
+    expect(body('/customobjects/').dataRetentionProperties).toMatchObject({ dataRetentionPeriodLength: 3 })
+    expect(body('/dataextracts')).toMatchObject({ name: 'Not Sent', dataExtractTypeId: 'type-1' })
+    expect(body('/imports')).toMatchObject({ destinationObjectId: 'de-1', destinationObjectTypeId: 310, fileTransferLocationId: '55', fileSpec: 'NotSent.csv' })
+    const auto = body('/automation/v1/automations')
+    expect(auto.steps.map((s) => s.activities.map((a) => [a.activityObjectId, a.objectTypeId]))).toEqual([[['x-1', 73]], [['t-Not Sent Move', 53]], [['t-Not Sent Unzip', 53]], [['i-1', 43]]])
   })
 })

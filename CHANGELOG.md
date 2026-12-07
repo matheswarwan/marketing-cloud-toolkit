@@ -5,6 +5,7 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 ## Unreleased
 
 **New:**
+- Automation Templates: Not Sent report. Creates a Not_Sent data extension (rows kept 3 months), a Tracking Extract of Not Sent events, file transfers that move and unzip it on a file location you pick, an import into the data extension, and the four-step automation, unscheduled. From the user's Package Manager export "Not Sent Automation".
 - Emails > preview: Show as screen sizes (phones, tablet, desktop) and mail app views (Apple Mail on iPhone, Gmail app, Gmail on the web with clipping after about 102 KB, Outlook for Windows with its [if mso] parts and without the CSS it ignores, Outlook.com), combined with the Dark and Images off switches; Checks lists features some mail apps ignore. All in the browser, labelled approximations (feedback #1117).
 
 **Changed:**
