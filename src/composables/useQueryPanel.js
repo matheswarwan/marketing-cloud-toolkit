@@ -9,6 +9,7 @@ import { SNAPSHOTS_KEY, addSnapshot, pruneSnapshots, typingSnapshotDue } from '.
 import { HISTORY_SETTING, historyAllowed, runsForStorage } from '../utils/history.js'
 import { isAutoName, suggestQueryName } from '../utils/queryNames.js'
 import { directReadPlan, readDirect, projectRow } from '../utils/directRead.js'
+import { readPageAt } from '../utils/deRows.js'
 import { addOffsetToOrderBy } from '../utils/sqlLint.js'
 import { showToast } from './useToast.js'
 import { choiceForRun, noteChoice, changeNotice } from '../utils/runQueryStart.js'
@@ -131,8 +132,8 @@ export function useQueryPanel(options) {
       const runStack = run.stack || stack.value
       // A direct read (feedback #1076) reads its DE again: its rows as they are now.
       const d = run.direct
-      const data = await fetchDERows(runStack, d ? d.deKey : run.deKey, 1, d?.top != null ? Math.min(2500, Math.max(d.top, 1)) : 2500)
-      const items = data.items || []
+      const data = await readPageAt(0, d?.top != null ? Math.min(2500, Math.max(d.top, 1)) : 2500, (page, size) => fetchDERows(runStack, d ? d.deKey : run.deKey, page, size))
+      const items = data.items
       const rows = d
         ? items.map((item) => projectRow(item, d.columns)).slice(0, d.top ?? Infinity)
         : toResultRows(items, run.fields).rows
@@ -178,14 +179,24 @@ export function useQueryPanel(options) {
     resultRows.value = all.slice(0, Math.max(totalRowCount.value, 0))
   }
 
+  // The most rows asked for in one request: smaller after a page that was too large for
+  // Chrome's 64 MiB message limit (feedback #1128, #1129). Each run starts at PAGE_SIZE.
+  let rowsCap = PAGE_SIZE
+  // The next rows after the ones loaded, wherever the last page ended (deRows.readPageAt).
+  async function nextRows() {
+    const key = rowsKey()
+    const r = await readPageAt(resultRows.value.length, rowsCap, (page, size) => fetchDERows(stack.value, key, page, size))
+    rowsCap = r.cap
+    return r
+  }
+
   async function fetchMoreRows() {
     if (isFetchingMore.value || !rowsKey()) return
     isFetchingMore.value = true
     try {
-      const nextPage = Math.floor(resultRows.value.length / PAGE_SIZE) + 1
       const gen = rowsGen
-      const data = await fetchDERows(stack.value, rowsKey(), nextPage, PAGE_SIZE)
-      if (gen === rowsGen) addRows(flatten(data.items || []), data.count)
+      const data = await nextRows()
+      if (gen === rowsGen) addRows(flatten(data.items), data.count ?? undefined)
     } finally {
       isFetchingMore.value = false
     }
@@ -206,15 +217,12 @@ export function useQueryPanel(options) {
     isFetchingMore.value = true
     const gen = fetchingGen = rowsGen
     try {
-      let page = Math.floor(resultRows.value.length / PAGE_SIZE) + 1
       while (resultRows.value.length < LOAD_ALL_LIMIT) {
-        const data = await fetchDERows(stack.value, rowsKey(), page, PAGE_SIZE)
+        const data = await nextRows()
         if (gen !== rowsGen || pollAborted) break
-        const items = data.items || []
-        if (!items.length) break
-        addRows(flatten(items), data.count)
-        if (resultRows.value.length >= totalRowCount.value) break
-        page++
+        if (!data.items.length) break
+        addRows(flatten(data.items), data.count ?? undefined)
+        if (data.last || resultRows.value.length >= totalRowCount.value) break
       }
     } finally {
       if (fetchingGen === gen) isFetchingMore.value = false
@@ -642,6 +650,7 @@ export function useQueryPanel(options) {
 
     rowsGen++
     if (fromStep <= 0) { direct = null; directKey.value = null }
+    rowsCap = PAGE_SIZE
     try {
       // A plain read of one data extension: read it directly, no Query Activity (#1076).
       if (fromStep <= 0) {
@@ -651,6 +660,7 @@ export function useQueryPanel(options) {
         if (read) {
           direct = { key: read.de.key, columns: read.columns, top: read.top }
           directKey.value = read.de.key
+          rowsCap = read.pageSize || PAGE_SIZE
           // Nothing was created: the cleanup buttons must not point at an earlier run's objects.
           createdDeId.value = null; createdDeKey.value = null; createdActivityId.value = null
           const skipped = 'Skipped: read directly'
@@ -891,8 +901,9 @@ export function useQueryPanel(options) {
           items      = earlyFetchResult.items
           totalCount = earlyFetchResult.totalCount
         } else {
-          const data = await fetchDERows(stack.value, createdDeKey.value, 1, 2500, runFetch)
-          items      = data.items || []
+          const data = await readPageAt(0, PAGE_SIZE, (page, size) => fetchDERows(stack.value, createdDeKey.value, page, size, runFetch))
+          rowsCap    = data.cap
+          items      = data.items
           totalCount = data.count ?? items.length
         }
         // Keyed and ordered by the target DE's field names (live test, 2026-11-07).
@@ -1127,7 +1138,7 @@ export function useQueryPanel(options) {
       },
       isRunning: () => getQueryActivityStatus(stackId, activityId, runFetch),
       // A failed read decides nothing; the next poll reads again.
-      readRows: () => fetchDERows(stackId, deKey, 1, 2500, runFetch).catch((err) => {
+      readRows: () => readPageAt(0, PAGE_SIZE, (page, size) => fetchDERows(stackId, deKey, page, size, runFetch)).catch((err) => {
         if (err?.message?.includes('SESSION_EXPIRED')) throw err
         return null
       }),

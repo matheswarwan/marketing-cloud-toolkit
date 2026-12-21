@@ -50,4 +50,23 @@ describe('readDirect', () => {
   it('maps lowercased rowset names back to the query\'s columns', () => {
     expect(projectRow({ keys: { guid: 'a' }, values: { 'first name': 'Ann' } }, ['GUID', 'First Name'])).toEqual({ GUID: 'a', 'First Name': 'Ann' })
   })
+
+  it('reads a page too large for Chrome in halves instead of giving up (feedback #1129)', async () => {
+    const sizes = []
+    const api = {
+      searchLocalDEsByName: async () => ({ items: [{ id: 'd1', name: 'Waiver', customerKey: 'W' }] }),
+      fetchDEFieldList: async () => [{ name: 'Email', ordinal: 0 }, { name: 'Signature', ordinal: 1 }],
+      fetchDERows: async (stack, key, page, size) => {
+        sizes.push(size)
+        if (size > 1000) throw new Error('Message exceeded maximum allowed size of 64MiB.')
+        return { count: 2472, items: Array.from({ length: size }, (_, i) => ({ keys: {}, values: { email: `e${i}@x.co`, signature: 'big' } })) }
+      },
+    }
+    const r = await readDirect('s13', directReadPlan('SELECT Email FROM Waiver'), { api })
+    expect(sizes).toEqual([2500, 1250, 625])
+    expect(r.pageSize).toBe(625)
+    expect(r.rows).toHaveLength(625)
+    expect(r.rows[0]).toEqual({ Email: 'e0@x.co' })
+    expect(r.total).toBe(2472)
+  })
 })

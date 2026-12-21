@@ -69,7 +69,7 @@ describe('DE rows viewer (feedback #117)', () => {
     await flushPromises()
     await button(w, 'Load 50k rows').trigger('click')
     await flushPromises()
-    expect(fetched[1]).toEqual({ key: 'SUBS', page: 1, size: 2500 })
+    expect(fetched[1]).toEqual({ key: 'SUBS', page: 2, size: 50 }) // from row 50 on, nothing read again (#1128)
     expect(w.text()).toContain('75 of 75 rows loaded')
   })
 
@@ -105,7 +105,7 @@ describe('Preview data page and Load last N rows (feedback #1097)', () => {
     await w.find('[data-de-rows-last] input').setValue(10)
     await w.find('[data-de-rows-last]').trigger('submit')
     await flushPromises()
-    expect(fetched[1]).toEqual({ key: 'SUBS', page: 1, size: 2500 })
+    expect(fetched[1]).toEqual({ key: 'SUBS', page: 2, size: 65 }) // rows 65 to 74 only (#1128)
     expect(w.find('[data-de-rows-tail]').text()).toContain('Last 10 of 75 rows (rows 66 to 75)')
     const keys = w.findAll('tbody tr').map((r) => r.text())
     expect(keys.some((t) => t.includes('k74'))).toBe(true)

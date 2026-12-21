@@ -29,6 +29,51 @@ export function columnsFor(fieldNames, rows) {
 }
 
 /**
+ * Chrome refuses a message over 64 MiB between the background and the page, which a page
+ * of 2,500 wide rows can pass ("Message exceeded maximum allowed size of 64MiB", feedback
+ * #1128). Such a page is read again in halves, down to MIN_PAGE rows.
+ */
+export const isTooLarge = (e) => /exceeded maximum allowed size/i.test(e?.message || '')
+export const MIN_PAGE = 25
+const MIN_ALIGNED = 50
+
+/**
+ * The page size for reading on from row `offset` (feedback #1128). SFMC pages by number
+ * ($page, $pagesize), so a page starts exactly at the offset only when its size divides
+ * the offset: the largest such size up to `max` is used, and no loaded row is read again
+ * (350 loaded: pages of 350, 700, 1,400, ...). With no such size of 50 or more, `max` is
+ * used and the rows before the offset are dropped from the page.
+ */
+export function pageSizeAt(offset, max = LOAD_ALL_PAGE) {
+  if (offset <= 0 || max <= MIN_ALIGNED) return max
+  for (let d = Math.min(max, offset); d >= MIN_ALIGNED; d--) if (offset % d === 0) return d
+  return max
+}
+
+/**
+ * One page from row `offset` (0-based), at most `cap` rows a request; a page too large
+ * for Chrome is asked again at half the size. `read(page, size)` returns SFMC's answer.
+ * Returns { items, count, last, cap } (`items`: from the offset on; `cap`: the size to
+ * pass for the next page, smaller after a page that was too large).
+ */
+export async function readPageAt(offset, cap, read) {
+  for (;;) {
+    const size = pageSizeAt(offset, cap)
+    const page = Math.floor(offset / size) + 1
+    let d
+    try {
+      d = await read(page, size)
+    } catch (e) {
+      if (!isTooLarge(e) || size <= MIN_PAGE) throw e
+      cap = Math.max(MIN_PAGE, Math.floor(size / 2))
+      continue
+    }
+    const all = d?.items || []
+    return { items: all.slice(offset % size), count: Number.isFinite(Number(d?.count)) ? Number(d.count) : null, last: all.length < size, cap }
+  }
+}
+
+/**
  * Up to `pageSize` rows starting at row `offset` (0-based). SFMC pages are numbered
  * by page size, so an offset that is not on a page boundary skips into the page.
  * Returns { rows, total, last } (`last`: SFMC had no more rows after these).
@@ -44,20 +89,22 @@ export async function fetchRowsAt(stack, key, offset, pageSize, columnNames = []
 }
 
 /**
- * Loads the rest of the rows (after `have`) in pages of LOAD_ALL_PAGE, up to `limit`
- * in all. `onRows(rows, total)` gets each page; `shouldStop()` ends the loop between
- * pages. Returns the number of rows added.
+ * Loads the rest of the rows (after `have`) in pages of up to LOAD_ALL_PAGE (see
+ * readPageAt), up to `limit` in all. `onRows(rows, total)` gets each page; `shouldStop()`
+ * ends the loop between pages. Returns the number of rows added.
  */
 export async function loadRemainingRows({ stack, key, have, columnNames = [], limit = LOAD_ALL_LIMIT, onRows, shouldStop = () => false, fetchPage = fetchDERows }) {
   let offset = have
   let added = 0
+  let cap = LOAD_ALL_PAGE
   while (offset < limit && !shouldStop()) {
-    const { rows, total, last } = await fetchRowsAt(stack, key, offset, LOAD_ALL_PAGE, columnNames, fetchPage)
-    const take = rows.slice(0, limit - offset)
-    if (take.length) onRows(take, total)
+    const r = await readPageAt(offset, cap, (page, size) => fetchPage(stack, key, page, size))
+    cap = r.cap
+    const take = rowsFrom(r.items, columnNames).slice(0, limit - offset)
+    if (take.length) onRows(take, r.count)
     offset += take.length
     added += take.length
-    if (last || !take.length || (total != null && offset >= total)) break
+    if (r.last || !take.length || (r.count != null && offset >= r.count)) break
   }
   return added
 }

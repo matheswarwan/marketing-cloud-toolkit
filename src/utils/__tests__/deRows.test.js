@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { rowsFrom, columnsFor, fetchRowsAt, loadRemainingRows, filterRows, reloadRows, fetchLastRows, rowsReader, byIdPages } from '../deRows.js'
+import { rowsFrom, columnsFor, fetchRowsAt, loadRemainingRows, filterRows, reloadRows, fetchLastRows, rowsReader, byIdPages, pageSizeAt, readPageAt, isTooLarge } from '../deRows.js'
 
 // A fake rowset of `n` rows: SFMC sends lower-cased names, keys and values apart.
 function fakeRowset(n) {
@@ -191,5 +191,52 @@ describe('rowsReader', () => {
   it('uses only the key call when the DE has no ID', async () => {
     const byKey = bad()
     await expect(rowsReader({ customerKey: 'K' }, { byKey, fetchById: ok('id') })('s50', 'K', 1, 50)).rejects.toThrow('400')
+  })
+})
+
+describe('pages that start where the loaded rows end, and pages too large for Chrome (feedback #1128)', () => {
+  const tooLarge = () => new Error('Message exceeded maximum allowed size of 64MiB.')
+
+  it('picks a page size that divides the offset, so no loaded row is read again', () => {
+    expect(pageSizeAt(0)).toBe(2500)
+    expect(pageSizeAt(350)).toBe(350)
+    expect(pageSizeAt(700)).toBe(700)
+    expect(pageSizeAt(2800)).toBe(1400)
+    expect(pageSizeAt(5000)).toBe(2500)
+    expect(pageSizeAt(2371)).toBe(2371)
+    expect(pageSizeAt(2503)).toBe(2500) // a prime over the limit: no size fits, the page is read with a skip
+    expect(pageSizeAt(350, 100)).toBe(70)
+  })
+
+  it('Load all after 350 rows goes on from row 350 (the report: page 1 was read again)', async () => {
+    const { calls, fetchPage } = fakeRowset(2472)
+    const got = []
+    await loadRemainingRows({ stack: 's13', key: 'K', have: 350, onRows: (r) => got.push(...r), fetchPage })
+    expect(calls.map((c) => [c.page, c.size])).toEqual([[2, 350], [2, 700], [2, 1400]])
+    expect(got).toHaveLength(2472 - 350)
+    expect(got[0].subscriberkey).toBe('k350')
+    expect(new Set(got.map((r) => r.subscriberkey)).size).toBe(got.length)
+    expect(got.at(-1).subscriberkey).toBe('k2471')
+  })
+
+  it('halves a page that is too large and keeps the smaller size', async () => {
+    const { calls, fetchPage } = fakeRowset(3000)
+    const limited = async (stack, key, page, size) => { if (size > 700) { calls.push({ page, size, refused: true }); throw tooLarge() } return fetchPage(stack, key, page, size) }
+    const got = []
+    const added = await loadRemainingRows({ stack: 's13', key: 'K', have: 0, onRows: (r) => got.push(...r), fetchPage: limited })
+    expect(added).toBe(3000)
+    expect(got.map((r) => r.subscriberkey)).toEqual(Array.from({ length: 3000 }, (_, i) => `k${i}`))
+    expect(calls.filter((c) => c.refused).map((c) => c.size)).toEqual([2500, 1250])
+    expect(calls.filter((c) => !c.refused).every((c) => c.size === 625)).toBe(true)
+  })
+
+  it('gives up at the smallest page, and passes other errors on at once', async () => {
+    const sizes = []
+    await expect(readPageAt(0, 2500, async (page, size) => { sizes.push(size); throw tooLarge() })).rejects.toThrow(/64MiB/)
+    expect(sizes).toEqual([2500, 1250, 625, 312, 156, 78, 39, 25])
+    let n = 0
+    await expect(readPageAt(0, 2500, async () => { n++; throw new Error('SFMC said no') })).rejects.toThrow('SFMC said no')
+    expect(n).toBe(1)
+    expect(isTooLarge(new Error('other'))).toBe(false)
   })
 })

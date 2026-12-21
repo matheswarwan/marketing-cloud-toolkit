@@ -14,6 +14,7 @@ const router = useRouter()
 
 const SECTIONS = [
   ...NAV_ITEMS,
+  { path: '/search', name: 'Search everything', group: 'App', icon: Search },
   { path: '/settings', name: 'Settings', group: 'App', icon: Settings },
   { path: '/features', name: 'Features', group: 'App', icon: BookOpen },
   { path: '/about', name: 'About', group: 'App', icon: Info },

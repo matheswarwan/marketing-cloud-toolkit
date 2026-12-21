@@ -12,6 +12,24 @@ export const TO_TEST = [
     status: 'Not released: test builds only',
     items: [
       {
+        id: '2.0.25-rows-too-large', area: 'Data', title: 'Data extensions with very wide rows', ref: '#1128, #1129', from: 'a user (no name given)', live: false,
+        where: 'Data > Data Extensions > Preview data, and Queries > Run Query',
+        steps: ['Open Preview data on a data extension whose rows are very large (the report: 2,472 rows over 64 MiB), load 50 more a few times, then Load 50k rows.', 'With the API console open, check the rowset requests.', 'In Run Query, run SELECT with a list of fields FROM that data extension.'],
+        expect: 'Load 50k rows continues after the rows loaded ($page=2 with a $pagesize equal to the rows loaded, then larger pages) instead of $page=1&$pagesize=2500. A page Chrome refuses is asked again at half the size, with no "Message exceeded maximum allowed size of 64MiB" error. Run Query says "Read directly from ..." with no Query Activity. Unit-tested only: no data extension this wide in the test account.',
+      },
+      {
+        id: '2.0.25-journeys-download', area: 'Journeys', title: 'Download several journeys', ref: '#1132', from: 'a user (no name given)', live: false,
+        where: 'Journeys > Journeys',
+        steps: ['List journeys, tick three and click Download 3 > View as Markdown.', 'Untick all and use Download all N > HTML.'],
+        expect: 'One document: a summary table, then each journey with Overview, the diagram (HTML and PDF) and Steps. A progress bar counts the journeys read; one that cannot be read gets a note. Not checked live.',
+      },
+      {
+        id: '2.0.25-search-everything', area: 'Getting around', title: 'Search everything', ref: '#1133', from: 'a user (no name given)', live: false,
+        where: 'Ctrl+K, type a word, Search everything for ...',
+        steps: ['Search a word that is in the names of a data extension, an automation and a journey.', 'Click a match, go back, then use All N in Automations.', 'Search a word nothing has.'],
+        expect: 'Six sections (data extensions, automations, journeys, query activities, emails, CloudPages) fill in one by one with up to 8 matches and a count. A match opens the automation or journey, or its section with the name searched; All N opens the section with the same search. Back shows the results again. No match says so per section. Not checked live.',
+      },
+      {
         id: '2.0.25-soap-first-call', area: 'Contacts', title: 'First SOAP call after a while', ref: '#1126', from: 'a user (no name given)', live: false,
         where: 'Contacts > Subscriber lookup (any SOAP page)',
         steps: ['Leave the Toolkit and SFMC idle (logged in) for an hour or more.', 'Look up a subscriber.', 'Log out of SFMC and look up again.'],

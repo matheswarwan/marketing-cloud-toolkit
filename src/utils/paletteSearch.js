@@ -1,5 +1,6 @@
 // What Ctrl+K lists for a search text: sections, saved queries and emails that match,
-// and "search this in <section>" actions for the SFMC sections.
+// "Search everything" (every kind of asset on one page, feedback #1133) and "search this
+// in <section>" actions for the SFMC sections.
 
 // `when(text)`: only offered when it says so (a JobID is a number); `query`: extras for the page.
 export const SEARCH_ACTIONS = [
@@ -61,5 +62,7 @@ export function paletteEntries(text, sections, storage = {}) {
   const actions = SEARCH_ACTIONS.filter((a) => !a.when || a.when(text.trim())).map((a) => ({
     kind: 'search', label: `Search ${a.label} for "${text.trim()}"`, hint: 'SFMC', to: { path: a.path, query: { ...(a.query || {}), q: text.trim() } },
   }))
-  return [...out, ...queries, ...emails, ...activities, ...actions]
+  // First of the searches (feedback #1133): no need to say where to look.
+  const everything = { kind: 'search', label: `Search everything for "${text.trim()}"`, hint: 'SFMC', to: { path: '/search', query: { q: text.trim() } } }
+  return [...out, ...queries, ...emails, ...activities, everything, ...actions]
 }

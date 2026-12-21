@@ -6,6 +6,8 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 
 **New:**
 - Automation Templates: Not Sent report. Creates a Not_Sent data extension (rows kept 3 months), a Tracking Extract of Not Sent events, file transfers that move and unzip it on a file location you pick, an import into the data extension, and the four-step automation, unscheduled. From the user's Package Manager export "Not Sent Automation".
+- Search everything: one search lists the matching data extensions, automations, journeys, query activities, emails and CloudPages on one page, each with a link to all of its matches. Open it from Ctrl+K (type, then Search everything for ...) (feedback #1133).
+- Journeys: Download for the ticked journeys, or every journey shown, in one document with each journey's overview, diagram and steps, as Automations has (feedback #1132).
 - Emails > preview: Show as screen sizes (phones, tablet, desktop) and mail app views (Apple Mail on iPhone, Gmail app, Gmail on the web with clipping after about 102 KB, Outlook for Windows with its [if mso] parts and without the CSS it ignores, Outlook.com), combined with the Dark and Images off switches; Checks lists features some mail apps ignore. All in the browser, labelled approximations (feedback #1117).
 
 **Changed:**
@@ -21,6 +23,8 @@ All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are pub
 - Run Query: SFMC's "Old style JOIN (ANSI JOINs) syntax is not allowed" error now explains the cause and the fix, and a new lint rule QS066 marks the old outer join operators *= and =*, which SFMC refuses with that error (feedback #1121).
 
 **Fixed:**
+- Preview data and Run Query: a page of rows too large for Chrome ("Message exceeded maximum allowed size of 64MiB", from data extensions with very wide rows) is read again in smaller pages instead of failing. A plain SELECT of such a data extension is read directly again; it fell back to a Query Activity (feedback #1128, #1129).
+- Preview data: Load 50k rows and Load last continue from the rows already loaded instead of reading them again from page 1 (feedback #1128).
 - Automations: the top folder ("my automations") said SFMC did not filter the automations by folder; it now lists every automation, as Automation Studio does (feedback #1127).
 - SOAP pages (Subscriber lookup, Users and roles and others) said "No Marketing Cloud session for SOAP" on the first call after a while although SFMC was logged in; a failed token request now lets Automation Studio sign in again once before asking you to log in (feedback #1126).
 - Preview data works for Synchronized data extensions: their rows are read the way Contact Builder reads them, by the DE's ID; if one way fails the other is tried (feedback #1120).

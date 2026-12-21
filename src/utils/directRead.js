@@ -5,6 +5,7 @@
 // DE that cannot be found by exact name goes through the normal Query Activity run.
 import { searchLocalDEsByName, fetchDERows } from './sfmcApi.js'
 import { fetchDEFieldList } from './deApi.js'
+import { readPageAt } from './deRows.js'
 
 const NAME = String.raw`(?:\[[^\]]+\]|[A-Za-z0-9_]+)`
 const COLUMN = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*\.)?${NAME}`
@@ -78,9 +79,11 @@ export async function readDirect(stack, plan, { pageSize = 2500, api: overrides 
     if (columns.some((c) => !c)) return null
   }
   const size = plan.top != null ? Math.min(pageSize, Math.max(plan.top, 1)) : pageSize
-  const data = plan.top === 0 ? { items: [], count: 0 } : await api.fetchDERows(stack, key, 1, size)
-  const count = data.count ?? (data.items || []).length
+  // A page too large for Chrome is read in halves (feedback #1128, #1129: the read failed
+  // and the query then ran as a Query Activity); `pageSize` is what worked.
+  const data = plan.top === 0 ? { items: [], count: 0, cap: size } : await readPageAt(0, size, (page, n) => api.fetchDERows(stack, key, page, n))
+  const count = data.count ?? data.items.length
   const total = plan.top != null ? Math.min(plan.top, count) : count
-  const rows = (data.items || []).map((item) => projectRow(item, columns)).slice(0, total)
-  return { de: { id: d.id, key, name: d.name }, columns, rows, total, top: plan.top, pageSize: size }
+  const rows = data.items.map((item) => projectRow(item, columns)).slice(0, total)
+  return { de: { id: d.id, key, name: d.name }, columns, rows, total, top: plan.top, pageSize: data.cap }
 }
