@@ -9,7 +9,7 @@
 export const TO_TEST = [
   {
     version: '2.0.25',
-    status: 'Not released: test builds only',
+    status: 'Packaged for the Chrome Web Store',
     items: [
       {
         id: '2.0.25-rows-too-large', area: 'Data', title: 'Data extensions with very wide rows', ref: '#1128, #1129', from: 'a user (no name given)', live: false,
