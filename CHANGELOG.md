@@ -2,7 +2,7 @@
 
 All notable changes to Marketing Cloud Toolkit. Versions 2.0.0 and later are published to the Chrome Web Store as updates to the former SFMC Query Saver listing (1.x). Entries before 2.0.18 are the GitHub release notes, unchanged; "Checked headless" notes describe testing at the time.
 
-## Unreleased
+## 2.0.25 (2026-12-22)
 
 **New:**
 - Automation Templates: Not Sent report. Creates a Not_Sent data extension (rows kept 3 months), a Tracking Extract of Not Sent events, file transfers that move and unzip it on a file location you pick, an import into the data extension, and the four-step automation, unscheduled. From the user's Package Manager export "Not Sent Automation".
