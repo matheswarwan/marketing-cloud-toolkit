@@ -68,6 +68,8 @@ export const routes = [
     component: () => import('../views/data/WhereUsedResultPage.vue'),
     meta: { title: 'Where used', group: 'Data' },
   },
+  // Search everything: one search across every kind of asset (feedback #1133).
+  { path: '/search', component: () => import('../views/search/SearchAllPage.vue'), meta: { title: 'Search everything' } },
   // Preview data as a page (feedback #1097).
   {
     path: '/data-extensions/preview',

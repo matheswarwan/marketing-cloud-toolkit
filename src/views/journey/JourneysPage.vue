@@ -9,6 +9,8 @@ import { setBrowseList } from '@/utils/browseList.js'
 import StatusBadge from '@/components/results/StatusBadge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import WatchButton from '@/components/automation/WatchButton.vue'
+import DownloadMenu from '@/components/results/DownloadMenu.vue'
+import ProgressBar from '@/components/ui/ProgressBar.vue'
 import { useStack, whenStack } from '@/composables/useStack.js'
 import { useRouteSearch } from '@/composables/useRouteSearch.js'
 import { showToast } from '@/composables/useToast.js'
@@ -18,6 +20,7 @@ import { cachedList, storedList, saveList } from '@/utils/listCache.js'
 import { savedAgo } from '@/utils/localCache.js'
 import { journeyChanges, searchJourneys, JOURNEY_STATUSES, JOURNEY_PAGE_SIZE } from '@/utils/journeys.js'
 import { formatDateTime, plural, statusWords } from '@/utils/format.js'
+import { journeysDoc } from '@/utils/journeysDoc.js'
 import SfmcErrorNotice from '@/components/results/SfmcErrorNotice.vue'
 import { withReconnect, searchError } from '@/utils/sfmcErrors.js'
 
@@ -87,7 +90,8 @@ useRouteSearch('/journeys', (q) => { query.value = q; whenStack(search) })
 
 const view = (j) => router.push({ path: `/journeys/${encodeURIComponent(j.id)}`, query: j.version ? { version: String(j.version) } : {} })
 
-// Tick journeys to watch several at once (feedback #59).
+// Tick journeys to watch several at once (feedback #59) or to download them in one
+// document; with none ticked the download covers every journey shown (feedback #1132).
 const picked = ref(new Set())
 const filtered = ref(null) // rows left by the table's column filters, null when none (#126)
 const pickable = computed(() => filtered.value || items.value)
@@ -99,6 +103,16 @@ function togglePick(id) {
 }
 function togglePickAll() {
   picked.value = allPicked.value ? new Set() : new Set(pickable.value.map((j) => j.id))
+}
+const docProgress = ref(null) // { done, total } while the download loads
+async function buildDoc() {
+  const list = picked.value.size ? items.value.filter((j) => picked.value.has(j.id)) : items.value
+  docProgress.value = { done: 0, total: list.length }
+  try {
+    return await journeysDoc(stack.value, list, { onProgress: (done, total) => { docProgress.value = { done, total } } })
+  } finally {
+    docProgress.value = null
+  }
 }
 
 const columns = [
@@ -139,9 +153,12 @@ const columns = [
       </div>
       <template v-else-if="searched !== null">
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <p class="text-xs text-muted-foreground flex-1">{{ total.toLocaleString() }} found{{ searched.query ? ` for "${searched.query}"` : '' }}{{ searched.status ? `, status ${searched.status}` : '' }}. <template v-if="listInfo?.mode === 'stored'">Stored {{ savedAgo(listInfo.savedAt) }}: Search reads only the changes.</template><template v-else-if="listInfo?.mode === 'delta'">{{ listInfo.changed ? `${plural(listInfo.changed, 'change')} read from SFMC.` : 'No changes in SFMC since the last read.' }}</template>{{ ' ' }}
+          <p class="text-xs text-muted-foreground flex-1">{{ total.toLocaleString() }} found{{ searched.query ? ` for "${searched.query}"` : '' }}{{ searched.status ? `, status ${searched.status}` : '' }}.{{ items.length < total ? ` Download covers the ${items.length} shown; load more to include more.` : '' }} <template v-if="listInfo?.mode === 'stored'">Stored {{ savedAgo(listInfo.savedAt) }}: Search reads only the changes.</template><template v-else-if="listInfo?.mode === 'delta'">{{ listInfo.changed ? `${plural(listInfo.changed, 'change')} read from SFMC.` : 'No changes in SFMC since the last read.' }}</template>{{ ' ' }}
             <button type="button" class="underline hover:text-foreground" title="Read the whole list again from SFMC (statuses, last runs, deletions)" data-list-refresh @click="search('refresh')">Refresh</button></p>
+          <ProgressBar v-if="docProgress" :value="docProgress.done" :max="docProgress.total" label="Loading" show-count class="w-56" />
           <WatchButton v-if="items.length" bulk type="journey" :stack="stack" :items="items.filter((j) => picked.has(j.id))" />
+          <DownloadMenu v-if="items.length" :get-doc="buildDoc" :file-name="picked.size === 1 ? items.find((j) => picked.has(j.id))?.name || 'journey' : `journeys-${searched.query || 'all'}`"
+            :label="picked.size ? `Download ${picked.size}` : `Download all ${items.length}`" data-journeys-download />
         </div>
         <DataTable :columns="columns" :rows="items" row-key="id" storage-key="journeys" empty-text="No journeys found." @shown="filtered = $event" @ordered="setBrowseList('journeys', $event.map((j) => ({ id: j.id, name: j.name, query: j.version ? { version: String(j.version) } : null })))">
           <template #head-pick>

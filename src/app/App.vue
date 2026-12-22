@@ -32,7 +32,7 @@ import { loadEverything } from '@/composables/usePreload.js'
 import { errorReport } from '@/composables/useReportError.js'
 
 const route = useRoute()
-const KEEP_ALIVE = ['WorkspacePage', 'BuilderPage', 'DataExtensionsPage', 'WhereUsedPage', 'DEStoragePage', 'AutomationsPage', 'ActivitiesPage', 'JourneysPage', 'JourneyEntryPage', 'CloudPagesPage']
+const KEEP_ALIVE = ['WorkspacePage', 'BuilderPage', 'DataExtensionsPage', 'WhereUsedPage', 'DEStoragePage', 'AutomationsPage', 'ActivitiesPage', 'JourneysPage', 'JourneyEntryPage', 'CloudPagesPage', 'SearchAllPage']
 
 // One scrolling <main> serves every page, so a new page used to open at the previous
 // page's scroll position (feedback #1110: Features opened halfway down). A new page

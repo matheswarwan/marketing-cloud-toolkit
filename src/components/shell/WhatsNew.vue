@@ -7,7 +7,7 @@
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { X, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 
-const VERSION = '2.0.24'
+const VERSION = '2.0.25'
 const PAGE_SIZE = 3
 const open = ref(false)
 const fromQuerySaver = ref(false)
@@ -15,11 +15,16 @@ const page = ref(0)
 
 // This version's news first, then earlier updates, PAGE_SIZE to a page (feedback #1083).
 const NEWS = [
-  { title: "Where used as a map", text: "Every Where used check can show its results as a flow chart: where the data comes from and goes, the automations that run each step above it, and possible matches dashed. Hover, click, double-click to follow; download it as a picture." },
-  { title: "Send problems and engagement", text: "Sending > Send problems groups bounces by reason and by send, with messages not sent, triggered sends and imports that need a look. Engagement events lists unsubscribes, forwards and inbound SMS." },
-  { title: "Check an email before it goes", text: "Content > Emails > Checks: unsubscribe link, postal address, subject and preheader, text version, images, links, phone width and Gmail's clipping size. Preview it dark, with images off, or at phone width." },
-  { title: "More about each send", text: "Details on a send: the lists it went to, messages not sent and why, and who unsubscribed. A journey's page shows each email step's sent, opens, clicks and bounces." },
-  { title: "Starter queries and more", text: "Twenty ready-made data view queries to open in Run Query. Subscriber lookup checks every business unit. Ctrl+K also searches emails, content blocks, subscribers and sends by JobID." },
+  { title: "Search everything", text: "One search lists the matching data extensions, automations, journeys, query activities, emails and CloudPages on one page, each with a link to all of its matches. Press Ctrl+K, type, then choose Search everything." },
+  { title: "Preview an email as phones and mail apps", text: "Content > Emails > Preview: phone, tablet and desktop sizes, and Apple Mail, Gmail, Outlook for Windows and Outlook.com views, with Dark and Images off. Approximations made in your browser; Checks lists what some mail apps ignore." },
+  { title: "Download several journeys", text: "Journeys > Download: the ticked journeys, or every journey shown, in one document with each journey's overview, diagram and steps. Automation Templates has a new Not Sent report." },
+  { title: "Run Query opens your way", text: "Run Query opens with your last panels or one empty panel, and learns which you prefer. Full screen on a panel covers the whole window. SFMC's Old style JOIN error now says what to change." },
+  { title: "Fixes for newer stacks and wide data", text: "Subscriber lookup, Users and roles, Sends and other pages work on s11, s12, s13, s50 and s51. Data extensions with very wide rows load in smaller pages, and Preview data works for Synchronized data extensions." },
+  { title: "Where used as a map", text: "Every Where used check can show its results as a flow chart: where the data comes from and goes, the automations that run each step above it, and possible matches dashed. Hover, click, double-click to follow; download it as a picture.", earlier: true },
+  { title: "Send problems and engagement", text: "Sending > Send problems groups bounces by reason and by send, with messages not sent, triggered sends and imports that need a look. Engagement events lists unsubscribes, forwards and inbound SMS.", earlier: true },
+  { title: "Check an email before it goes", text: "Content > Emails > Checks: unsubscribe link, postal address, subject and preheader, text version, images, links, phone width and Gmail's clipping size. Preview it dark, with images off, or at phone width.", earlier: true },
+  { title: "More about each send", text: "Details on a send: the lists it went to, messages not sent and why, and who unsubscribed. A journey's page shows each email step's sent, opens, clicks and bounces.", earlier: true },
+  { title: "Starter queries and more", text: "Twenty ready-made data view queries to open in Run Query. Subscriber lookup checks every business unit. Ctrl+K also searches emails, content blocks, subscribers and sends by JobID.", earlier: true },
   { title: "Remove contacts from a journey", text: "Journeys > Remove contacts: paste Contact Keys, load a file or pick a data extension column, review, confirm, and see each contact's exit status. The first Toolkit feature that changes SFMC data; your administrator can turn it off." , earlier: true },
   { title: "More of SFMC in one place", text: "Subscriber lookup, Contact deletions, Suppression lists, SMS subscriptions, Data model, Sends, Triggered and Transactional sends, Event notifications, Send settings, Users and roles, Business units, File locations and Import results, all read only." , earlier: true },
   { title: "Recycle bin and clean-up", text: "Find deleted data extensions and Content Builder items, and a report of unused, old and duplicate content. Content > Changes shows what was created or modified, and by whom." , earlier: true },
